@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
+import { ArrowLeft } from 'lucide-react'
 import { DIAGRAMS } from '../shared/diagrams.ts'
 import type { Explanation, Question } from '../shared/types.ts'
 import { Mermaid } from './Mermaid.tsx'
@@ -46,7 +47,7 @@ export function Learn({ question: q, back }: { question: Question; back: () => v
     <>
       <header className="top">
         <button className="round" onClick={back} aria-label="Back">
-          ←
+          <ArrowLeft size={20} strokeWidth={2.4} />
         </button>
         <div className="title">
           <h1 className="sm">Learn more</h1>

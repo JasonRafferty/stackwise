@@ -1,10 +1,10 @@
 export const TOPICS = [
-  { id: 'arch', name: 'System Architecture', emoji: '🏛️' },
-  { id: 'net', name: 'Networking & DNS', emoji: '🌐' },
-  { id: 'dev', name: 'Development', emoji: '💻' },
-  { id: 'devops', name: 'DevOps & CI/CD', emoji: '🔁' },
-  { id: 'infra', name: 'Infrastructure', emoji: '🏗️' },
-  { id: 'auto', name: 'Software Automation', emoji: '🤖' },
+  { id: 'arch', name: 'System Architecture' },
+  { id: 'net', name: 'Networking & DNS' },
+  { id: 'dev', name: 'Development' },
+  { id: 'devops', name: 'DevOps & CI/CD' },
+  { id: 'infra', name: 'Infrastructure' },
+  { id: 'auto', name: 'Software Automation' },
 ] as const
 
 export type TopicId = (typeof TOPICS)[number]['id']

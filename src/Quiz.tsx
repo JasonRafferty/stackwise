@@ -1,15 +1,35 @@
 import { useMemo, useRef, useState } from 'react'
-import { DIFFICULTIES, TOPICS, type Grade, type Question, type Score } from '../shared/types.ts'
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronsDown, ChevronsUp, PartyPopper, Sparkles, ThumbsDown, TrendingUp, X } from 'lucide-react'
+import { DIFFICULTIES, TOPICS, type Difficulty, type Grade, type Question, type Score } from '../shared/types.ts'
+import { pickQuestions } from '../shared/srs.ts'
 import { canUseAI, gradeAnswer, hideQuestion, recordAttempt, updateSettings, useStore } from './store.ts'
+import { TopicIcon } from './icons.tsx'
 
 const shuffle = <T,>(a: T[]) => a.map((v) => [Math.random(), v] as const).sort((x, y) => x[0] - y[0]).map((x) => x[1])
 const VERDICT: Record<Score, string> = { 2: 'Spot on', 1: 'Partly there', 0: 'Not quite' }
-const ICON: Record<Score, string> = { 2: '✓', 1: '~', 0: '✕' }
+const ICON: Record<Score, React.ReactNode> = { 2: <Check size={22} strokeWidth={3} />, 1: <span>~</span>, 0: <X size={22} strokeWidth={3} /> }
 
-export function Quiz(props: { title: string; questions: Question[]; back: () => void; done: () => void; learn: (q: Question) => void }) {
+export function Quiz(props: { title: string; questions: Question[]; pool?: Question[]; back: () => void; done: () => void; learn: (q: Question) => void }) {
+  const s = useStore()
   const [i, setI] = useState(0)
   const [scores, setScores] = useState<Score[]>([])
-  const q = props.questions[i]
+  const [questions, setQuestions] = useState(props.questions)
+  const [toast, setToast] = useState('')
+  const q = questions[i]
+
+  /** Too easy / too hard: save the new level and swap the rest of this quiz to it. */
+  const shiftLevel = (dir: 1 | -1) => {
+    const next = Math.min(3, Math.max(1, q.difficulty + dir)) as Difficulty
+    updateSettings({ level: next })
+    if (props.pool) {
+      const used = new Set(questions.slice(0, i + 1).map((x) => x.id))
+      const remaining = questions.length - i - 1
+      const fresh = pickQuestions(props.pool.filter((x) => x.difficulty === next && !used.has(x.id)), s.attempts, remaining)
+      if (fresh.length) setQuestions([...questions.slice(0, i + 1), ...fresh])
+    }
+    setToast(`Level set to ${DIFFICULTIES[next]}`)
+    setTimeout(() => setToast(''), 1600)
+  }
 
   if (!q) {
     const total = scores.reduce<number>((n, s) => n + s, 0)
@@ -21,7 +41,7 @@ export function Quiz(props: { title: string; questions: Question[]; back: () => 
           </div>
         </header>
         <div className="card center" data-testid="summary">
-          <div style={{ fontSize: '3rem' }}>{total / (scores.length * 2 || 1) >= 0.7 ? '🎉' : '💪'}</div>
+          <div className="summary-ico">{total / (scores.length * 2 || 1) >= 0.7 ? <PartyPopper size={30} /> : <TrendingUp size={30} />}</div>
           <h2 style={{ fontSize: '1.6rem', fontWeight: 800, letterSpacing: '-.03em', marginTop: 8 }}>
             {scores.filter((s) => s === 2).length} / {scores.length} right
           </h2>
@@ -40,32 +60,34 @@ export function Quiz(props: { title: string; questions: Question[]; back: () => 
     <>
       <header className="top">
         <button className="round" onClick={props.back} aria-label="Back">
-          ←
+          <ArrowLeft size={20} strokeWidth={2.4} />
         </button>
         <div className="title">
           <h1 className="sm">{props.title}</h1>
           <div className="status">
-            Question {i + 1} of {props.questions.length}
+            Question {i + 1} of {questions.length}
           </div>
         </div>
       </header>
       <div className="progress" data-topic={q.topic}>
-        <span style={{ width: `${(i / props.questions.length) * 100}%` }} />
+        <span style={{ width: `${(i / questions.length) * 100}%` }} />
       </div>
       <Card
         key={q.id + i}
         q={q}
         learn={() => props.learn(q)}
+        shiftLevel={shiftLevel}
         next={(s) => {
           setScores((x) => [...x, s])
           setI((n) => n + 1)
         }}
       />
+      {toast && <div className="toast">{toast}</div>}
     </>
   )
 }
 
-function Card({ q, next, learn }: { q: Question; next: (s: Score) => void; learn: () => void }) {
+function Card({ q, next, learn, shiftLevel }: { q: Question; next: (s: Score) => void; learn: () => void; shiftLevel: (dir: 1 | -1) => void }) {
   const s = useStore()
   const textMode = canUseAI() && !s.settings.mcWhenOnline
   const options = useMemo(() => shuffle(q.options.map((text, idx) => ({ text, correct: idx === 0 }))), [q])
@@ -125,18 +147,30 @@ function Card({ q, next, learn }: { q: Question; next: (s: Score) => void; learn
     >
       <div className="card">
         <div className="chips">
-          <span className="chip">
-            {topic.emoji} {topic.name}
+          <span className="chip with-ico">
+            <TopicIcon topic={q.topic} size={13} /> {topic.name}
           </span>
           <span className="chip">{DIFFICULTIES[q.difficulty]}</span>
           <span className="chip role" data-testid="role">
             {q.role}
           </span>
-          {q.source === 'ai' && <span className="chip">✨ AI</span>}
+          {q.source === 'ai' && (
+            <span className="chip with-ico">
+              <Sparkles size={13} /> AI
+            </span>
+          )}
         </div>
         <p className="question" data-testid="question">
           {q.q}
         </p>
+        <div className="level-row">
+          <button className="mini" disabled={q.difficulty === 1} onClick={() => shiftLevel(-1)}>
+            <ChevronsDown size={15} strokeWidth={2.4} /> Too hard
+          </button>
+          <button className="mini" disabled={q.difficulty === 3} onClick={() => shiftLevel(1)}>
+            <ChevronsUp size={15} strokeWidth={2.4} /> Too easy
+          </button>
+        </div>
 
         {textMode && !grade && (
           <>
@@ -207,20 +241,20 @@ function Card({ q, next, learn }: { q: Question; next: (s: Score) => void; learn
           </div>
           {q.automation && (
             <div className="angle">
-              <h3>🎭 Automation angle</h3>
+              <h3>Automation angle</h3>
               {q.automation}
             </div>
           )}
           <div className="row">
             <button className="btn ghost" onClick={learn}>
-              📖 Learn more
+              <BookOpen size={18} strokeWidth={2.4} /> Learn more
             </button>
             <button className="btn ghost" style={{ flex: '0 0 64px' }} onClick={thumbsDown} aria-label="Bad question, remove it">
-              👎
+              <ThumbsDown size={18} strokeWidth={2.4} />
             </button>
           </div>
           <button className="btn" onClick={() => next(grade.score)}>
-            Next →
+            Next <ArrowRight size={18} strokeWidth={2.6} />
           </button>
           <p className="muted small center" style={{ marginTop: 8 }}>
             or swipe left

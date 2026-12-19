@@ -15,6 +15,9 @@ const save = (k: string, v: unknown) => localStorage.setItem(k, JSON.stringify(v
 
 export interface Settings {
   mcWhenOnline: boolean
+  /** 0 = mixed, 1-3 = difficulty */
+  level: 0 | 1 | 2 | 3
+  quizLength: number
 }
 
 interface State {
@@ -32,7 +35,7 @@ let state: State = {
   hidden: load<string[]>(K.hidden, []),
   attempts: load<Attempt[]>(K.attempts, []),
   pending: load<string[]>(K.pending, []),
-  settings: load<Settings>(K.settings, { mcWhenOnline: false }),
+  settings: { mcWhenOnline: false, level: 1, quizLength: 10, ...load<Partial<Settings>>(K.settings, {}) },
   online: navigator.onLine,
   aiReady: false,
 }
