@@ -1,0 +1,78 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import type { Attempt, Explanation, Question } from '../shared/types.ts'
+
+const path = process.env.DB_PATH ?? './data/stackwise.db'
+mkdirSync(dirname(path), { recursive: true })
+const db = new DatabaseSync(path)
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  CREATE TABLE IF NOT EXISTS ai_questions (id TEXT PRIMARY KEY, json TEXT NOT NULL, created INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS hidden (question_id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS attempts (
+    id TEXT PRIMARY KEY, question_id TEXT NOT NULL, ts INTEGER NOT NULL,
+    score INTEGER NOT NULL, mode TEXT NOT NULL, answer TEXT
+  );
+  CREATE TABLE IF NOT EXISTS explanations (
+    question_id TEXT PRIMARY KEY, markdown TEXT NOT NULL, mermaid TEXT, updated INTEGER NOT NULL
+  );
+`)
+
+export function aiQuestions(): Question[] {
+  return db
+    .prepare('SELECT json FROM ai_questions ORDER BY created')
+    .all()
+    .map((r) => JSON.parse(String(r.json)) as Question)
+}
+
+export function saveAiQuestion(q: Question) {
+  db.prepare('INSERT OR REPLACE INTO ai_questions (id, json, created) VALUES (?, ?, ?)').run(q.id, JSON.stringify(q), Date.now())
+}
+
+export function hiddenIds(): string[] {
+  return db.prepare('SELECT question_id FROM hidden').all().map((r) => String(r.question_id))
+}
+
+export function hide(id: string) {
+  db.prepare('INSERT OR IGNORE INTO hidden (question_id, ts) VALUES (?, ?)').run(id, Date.now())
+}
+
+export function attempts(): Attempt[] {
+  return db
+    .prepare('SELECT id, question_id, ts, score, mode, answer FROM attempts ORDER BY ts')
+    .all()
+    .map((r) => ({
+      id: String(r.id),
+      questionId: String(r.question_id),
+      ts: Number(r.ts),
+      score: Number(r.score) as Attempt['score'],
+      mode: r.mode as Attempt['mode'],
+      answer: r.answer == null ? undefined : String(r.answer),
+    }))
+}
+
+export function addAttempts(list: Attempt[]) {
+  const stmt = db.prepare('INSERT OR IGNORE INTO attempts (id, question_id, ts, score, mode, answer) VALUES (?, ?, ?, ?, ?, ?)')
+  for (const a of list) stmt.run(a.id, a.questionId, a.ts, a.score, a.mode, a.answer ?? null)
+}
+
+export function getExplanation(id: string): Explanation | undefined {
+  const r = db.prepare('SELECT * FROM explanations WHERE question_id = ?').get(id)
+  if (!r) return undefined
+  return {
+    questionId: id,
+    markdown: String(r.markdown),
+    mermaid: r.mermaid == null ? undefined : String(r.mermaid),
+    updatedAt: Number(r.updated),
+  }
+}
+
+export function saveExplanation(e: Explanation) {
+  db.prepare('INSERT OR REPLACE INTO explanations (question_id, markdown, mermaid, updated) VALUES (?, ?, ?, ?)').run(
+    e.questionId,
+    e.markdown,
+    e.mermaid ?? null,
+    e.updatedAt,
+  )
+}
