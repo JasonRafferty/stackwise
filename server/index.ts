@@ -40,7 +40,7 @@ app.post('/api/attempts', async (c) => {
 })
 
 const needAI = () => {
-  if (!ai.aiEnabled()) throw new Error('AI is not configured (OPENAI_API_KEY missing on the server)')
+  if (!ai.aiEnabled()) throw new Error('AI is turned off on the server (AI_DISABLED=1)')
 }
 
 app.post('/api/grade', async (c) => {

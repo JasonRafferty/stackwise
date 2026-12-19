@@ -1,28 +1,50 @@
 import type { Difficulty, Grade, Question, Score, TopicId } from '../shared/types.ts'
 import { DIFFICULTIES, TOPICS } from '../shared/types.ts'
 
-export const aiEnabled = () => Boolean(process.env.OPENAI_API_KEY)
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+/** AI runs through the Codex CLI signed in with your ChatGPT account (`codex login`). AI_DISABLED=1 turns it off. */
+export const aiEnabled = () => process.env.AI_DISABLED !== '1'
+
+/** Runs `codex exec` read-only in an empty temp folder and returns its final message. */
+async function codexJSON<T>(prompt: string): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), 'stackwise-'))
+  const out = join(dir, 'last.txt')
+  try {
+    const args = ['exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-o', out]
+    if (process.env.CODEX_MODEL) args.push('-m', process.env.CODEX_MODEL)
+    args.push('-')
+    await new Promise<void>((resolve, reject) => {
+      const p = spawn(process.env.CODEX_BIN || 'codex', args, { cwd: dir, stdio: ['pipe', 'ignore', 'pipe'] })
+      let err = ''
+      p.stderr.on('data', (d) => (err += d))
+      const timer = setTimeout(() => p.kill(), 120_000)
+      p.on('error', reject)
+      p.on('close', (code) => {
+        clearTimeout(timer)
+        code === 0 ? resolve() : reject(new Error(`Codex failed (${code}): ${err.slice(-300)}`))
+      })
+      p.stdin.end(prompt)
+    })
+    const text = await readFile(out, 'utf8')
+    const json = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
+    return JSON.parse(json) as T
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
 
 const LEARNER = `The learner is an automation engineer (Playwright / test automation) learning adjacent roles:
 system architecture, networking & DNS, development, DevOps & CI/CD, infrastructure and software automation.
 Use plain, simple British English. Be encouraging but honest.`
 
-async function chatJSON<T>(system: string, user: string): Promise<T> {
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-    body: JSON.stringify({
-      model: process.env.OPENAI_MODEL || 'gpt-5.4-mini',
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: `${system}\n\n${LEARNER}\n\nReply with a single JSON object only.` },
-        { role: 'user', content: user },
-      ],
-    }),
-  })
-  if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 300)}`)
-  const data = (await res.json()) as { choices: { message: { content: string } }[] }
-  return JSON.parse(data.choices[0].message.content) as T
+function chatJSON<T>(system: string, user: string): Promise<T> {
+  return codexJSON<T>(
+    `${system}\n\n${LEARNER}\n\nDo not run any commands or read files. Reply with ONLY a single JSON object, no code fences.\n\nINPUT:\n${user}`,
+  )
 }
 
 export async function grade(q: Question, answer: string): Promise<Grade> {

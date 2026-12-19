@@ -11,6 +11,6 @@ export default defineConfig({
     timeout: 120_000,
     reuseExistingServer: false,
     // No AI in tests: the app must work fully in multiple-choice mode
-    env: { PORT: '3702', DB_PATH: './data/e2e.db', OPENAI_API_KEY: '' },
+    env: { PORT: '3702', DB_PATH: './data/e2e.db', AI_DISABLED: '1' },
   },
 })

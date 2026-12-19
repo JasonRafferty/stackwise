@@ -3,7 +3,6 @@ services:
     build: .
     container_name: stackwise
     restart: unless-stopped
-    env_file: .env           # OPENAI_API_KEY, OPENAI_MODEL (chmod 600, never committed)
     environment:
       PORT: 80
       DB_PATH: /data/stackwise.db
@@ -11,11 +10,13 @@ services:
       - "192.168.0.35:3700:80"   # LAN access
     volumes:
       - stackwise-data:/data
+      - codex-auth:/root/.codex  # ChatGPT sign-in: docker exec -it stackwise codex login --device-auth
     networks:
       - cloudflare_tunnel        # jrapp tunnel -> http://stackwise:80
 
 volumes:
   stackwise-data:
+  codex-auth:
 
 networks:
   cloudflare_tunnel:
