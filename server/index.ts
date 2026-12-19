@@ -22,7 +22,7 @@ app.onError((err, c) => {
   return c.json({ error: err.message }, 500)
 })
 
-app.get('/api/health', (c) => c.json({ ok: true, ai: ai.aiEnabled() }))
+app.get('/api/health', async (c) => c.json({ ok: true, ai: await ai.aiReady() }))
 
 app.get('/api/questions', (c) => c.json({ questions: allQuestions(), hidden: db.hiddenIds() }))
 

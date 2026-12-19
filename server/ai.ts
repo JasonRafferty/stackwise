@@ -9,6 +9,23 @@ import { join } from 'node:path'
 /** AI runs through the Codex CLI signed in with your ChatGPT account (`codex login`). AI_DISABLED=1 turns it off. */
 export const aiEnabled = () => process.env.AI_DISABLED !== '1'
 
+/** Is Codex signed in to ChatGPT? Cached for a minute so the health check stays fast. */
+let loginCache = { at: 0, ok: false }
+export async function aiReady(): Promise<boolean> {
+  if (!aiEnabled()) return false
+  if (Date.now() - loginCache.at < 60_000) return loginCache.ok
+  const ok = await new Promise<boolean>((resolve) => {
+    const p = spawn(process.env.CODEX_BIN || 'codex', ['login', 'status'], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    p.stdout.on('data', (d) => (out += d))
+    p.stderr.on('data', (d) => (out += d))
+    p.on('error', () => resolve(false))
+    p.on('close', (code) => resolve(code === 0 && /logged in/i.test(out) && !/not logged in/i.test(out)))
+  })
+  loginCache = { at: Date.now(), ok }
+  return ok
+}
+
 /** Runs `codex exec` read-only in an empty temp folder and returns its final message. */
 async function codexJSON<T>(prompt: string): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), 'stackwise-'))
