@@ -26,7 +26,7 @@ test('quiz me in multiple choice records progress and syncs to the server', asyn
   await expect(page.getByTestId('summary')).toContainText('/ 10 right')
   await expect.poll(async () => (await (await request.get('/api/attempts')).json()).attempts.length).toBeGreaterThanOrEqual(10)
   await page.getByRole('button', { name: 'Back to home' }).click()
-  await expect(page.getByText('Weak spots')).toBeVisible()
+  await page.getByRole('tab', { name: 'Stats' }).click()
   await expect(page.locator('.stat-row').first()).toBeVisible()
 })
 
@@ -77,4 +77,35 @@ test('thumbs down hides a question', async ({ page, request }) => {
   await page.getByRole('button', { name: 'Bad question, remove it' }).click()
   await expect(page.getByText("won't see this question again")).toBeVisible()
   await expect.poll(async () => (await (await request.get('/api/questions')).json()).hidden.length).toBe(1)
+})
+
+test('learn tab lists guides under topics and opens one with a diagram', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Learn' }).click()
+  await expect(page.getByRole('tab', { name: 'Learn' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: /DNS explained/ }).click()
+  await expect(page.getByTestId('guide')).toContainText('phone book')
+  await expect(page.getByTestId('diagram').locator('svg')).toBeVisible()
+  await page.getByRole('button', { name: /Quiz me on this/ }).click()
+  await expect(page.getByTestId('question')).toBeVisible()
+})
+
+test('swiping moves between Quiz, Learn and Stats', async ({ page }) => {
+  await page.goto('/')
+  const pager = page.locator('.pager')
+  await pager.evaluate((el) => el.scrollTo({ left: el.clientWidth * 2 }))
+  await expect(page.getByRole('tab', { name: 'Stats' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('stats show accuracy after answering', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Quiz me/ }).click()
+  for (let i = 0; i < 3; i++) {
+    await page.locator('.option').first().click()
+    await page.getByRole('button', { name: /Next/ }).click()
+  }
+  await page.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('tab', { name: 'Stats' }).click()
+  await expect(page.getByTestId('kpi-accuracy')).toHaveText(/\d+%/)
+  await expect(page.getByText('By topic')).toBeVisible()
 })

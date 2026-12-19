@@ -8,6 +8,7 @@ const getMermaid = () =>
       theme: 'base',
       securityLevel: 'strict',
       fontFamily: 'Manrope, system-ui, sans-serif',
+      sequence: { useMaxWidth: false, mirrorActors: false, actorFontSize: 14, messageFontSize: 14, noteFontSize: 13 },
       themeVariables: {
         primaryColor: '#f3f5f8',
         primaryBorderColor: '#121826',
@@ -30,7 +31,11 @@ export function Mermaid({ code }: { code: string }) {
     let cancelled = false
     setError(false)
     getMermaid()
-      .then((m) => m.render(`mmd-${++n}`, code))
+      .then((m) => {
+        // Sequence diagrams print quotes literally, so strip them there
+        const src = code.trimStart().startsWith('sequenceDiagram') ? code.replace(/"/g, '') : code
+        return m.render(`mmd-${++n}`, src)
+      })
       .then(({ svg }) => {
         if (!cancelled && ref.current) ref.current.innerHTML = svg
       })

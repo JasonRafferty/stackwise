@@ -185,4 +185,34 @@ export const DIAGRAMS: Record<string, { title: string; mermaid: string }> = {
   D --> F[("State file")]
   F --> B`,
   },
+  'deploy-strategies': {
+    title: 'Blue-green vs canary',
+    mermaid: `flowchart LR
+  U["Users"] --> R{"Router"}
+  R -->|"100% today"| B["Blue: v1"]
+  R -.->|"switch all at once"| G["Green: v2"]
+  R -.->|"or 5% canary first"| C["Canary: v2"]`,
+  },
+  'auth-flow': {
+    title: 'Login with a token (JWT)',
+    mermaid: `sequenceDiagram
+  participant B as "Browser"
+  participant A as "Auth server"
+  participant API as "API"
+  B->>A: "Username + password"
+  A-->>B: "Signed token JWT"
+  B->>API: "Request + Authorization: Bearer token"
+  Note over API: "Check signature and expiry"
+  API-->>B: "Data"`,
+  },
+  'playwright-arch': {
+    title: 'How Playwright drives a browser',
+    mermaid: `flowchart LR
+  T["Your test code"] --> P["Playwright library"]
+  P -->|"WebSocket / CDP"| D["Browser process"]
+  D --> C1["Context 1: own cookies"]
+  D --> C2["Context 2: own cookies"]
+  C1 --> PG1["Page"]
+  C2 --> PG2["Page"]`,
+  },
 }
