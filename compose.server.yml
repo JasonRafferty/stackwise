@@ -1,0 +1,23 @@
+services:
+  stackwise:
+    build: .
+    container_name: stackwise
+    restart: unless-stopped
+    env_file: .env           # OPENAI_API_KEY, OPENAI_MODEL (chmod 600, never committed)
+    environment:
+      PORT: 80
+      DB_PATH: /data/stackwise.db
+    ports:
+      - "192.168.0.35:3700:80"   # LAN access
+    volumes:
+      - stackwise-data:/data
+    networks:
+      - cloudflare_tunnel        # jrapp tunnel -> http://stackwise:80
+
+volumes:
+  stackwise-data:
+
+networks:
+  cloudflare_tunnel:
+    external: true
+    name: jrapp-remote-access_default
