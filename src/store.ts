@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { SEED } from '../shared/bank/index.ts'
-import type { Attempt, Explanation, Grade, Question } from '../shared/types.ts'
+import type { Attempt, Explanation, Grade, Question, Score } from '../shared/types.ts'
 
-const K = { questions: 'sw.questions', hidden: 'sw.hidden', attempts: 'sw.attempts', pending: 'sw.pending', settings: 'sw.settings' }
+const K = { questions: 'sw.questions', hidden: 'sw.hidden', attempts: 'sw.attempts', pending: 'sw.pending', settings: 'sw.settings', active: 'sw.active' }
 const load = <T,>(k: string, d: T): T => {
   try {
     const v = localStorage.getItem(k)
@@ -20,6 +20,15 @@ export interface Settings {
   quizLength: number
 }
 
+/** A quiz in progress, saved on the phone so it can be resumed (even after closing the app). */
+export interface ActiveQuiz {
+  title: string
+  questionIds: string[]
+  poolIds?: string[]
+  i: number
+  scores: Score[]
+}
+
 interface State {
   questions: Question[]
   hidden: string[]
@@ -28,6 +37,7 @@ interface State {
   settings: Settings
   online: boolean
   aiReady: boolean
+  active: ActiveQuiz | null
 }
 
 let state: State = {
@@ -35,9 +45,10 @@ let state: State = {
   hidden: load<string[]>(K.hidden, []),
   attempts: load<Attempt[]>(K.attempts, []),
   pending: load<string[]>(K.pending, []),
-  settings: { mcWhenOnline: false, level: 1, quizLength: 10, ...load<Partial<Settings>>(K.settings, {}) },
+  settings: { mcWhenOnline: false, level: 0, quizLength: 10, ...load<Partial<Settings>>(K.settings, {}) },
   online: navigator.onLine,
   aiReady: false,
+  active: load<ActiveQuiz | null>(K.active, null),
 }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>) => {
@@ -116,6 +127,26 @@ export async function sync() {
   }
 }
 
+export function setActive(active: ActiveQuiz | null) {
+  if (active && active.i >= active.questionIds.length) active = null
+  active ? save(K.active, active) : localStorage.removeItem(K.active)
+  set({ active })
+}
+
+export interface Improvement {
+  id: string
+  text: string
+  status: 'open' | 'done'
+  created: number
+  done?: number
+}
+export const listImprovements = () => api<{ improvements: Improvement[] }>('/improvements').then((r) => r.improvements)
+export const addImprovement = (text: string) =>
+  api('/improvements', { method: 'POST', body: JSON.stringify({ id: crypto.randomUUID(), text }) })
+export const setImprovementStatus = (id: string, status: 'open' | 'done') =>
+  api(`/improvements/${encodeURIComponent(id)}/${status}`, { method: 'POST' })
+export const deleteImprovement = (id: string) => api(`/improvements/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
 export function updateSettings(patch: Partial<Settings>) {
   const settings = { ...state.settings, ...patch }
   save(K.settings, settings)
@@ -132,10 +163,10 @@ export async function hideQuestion(id: string) {
 export const gradeAnswer = (questionId: string, answer: string) =>
   api<Grade>('/grade', { method: 'POST', body: JSON.stringify({ questionId, answer }) })
 
-export async function generateQuestions(topic: string, difficulty: number, count = 5) {
+export async function generateQuestions(topic: string, difficulty: number, count = 5, kind?: 'scenario') {
   const { questions } = await api<{ questions: Question[] }>('/generate', {
     method: 'POST',
-    body: JSON.stringify({ topic, difficulty, count }),
+    body: JSON.stringify({ topic, difficulty, count, kind }),
   })
   const aiQs = [...state.questions, ...questions]
   save(K.questions, aiQs)

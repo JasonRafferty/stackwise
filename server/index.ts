@@ -5,6 +5,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { SEED } from '../shared/bank/index.ts'
 import { DIAGRAMS } from '../shared/diagrams.ts'
 import { cardStates } from '../shared/srs.ts'
+import { topicLevels } from '../shared/levels.ts'
 import type { Attempt, Difficulty, Question, TopicId } from '../shared/types.ts'
 import * as db from './db.ts'
 import * as ai from './ai.ts'
@@ -39,6 +40,12 @@ app.post('/api/attempts', async (c) => {
   return c.json({ ok: true })
 })
 
+/** "Networking & DNS: Intermediate, ..." so the AI pitches answers at your level */
+const levelsText = () =>
+  topicLevels(allQuestions(), db.attempts())
+    .map((l) => `${l.topic}: ${['', 'Beginner', 'Intermediate', 'Senior'][l.level]}${l.mastered ? ' (mastered)' : ''}`)
+    .join(', ')
+
 const needAI = () => {
   if (!ai.aiEnabled()) throw new Error('AI is turned off on the server (AI_DISABLED=1)')
 }
@@ -48,20 +55,20 @@ app.post('/api/grade', async (c) => {
   const { questionId, answer } = await c.req.json<{ questionId: string; answer: string }>()
   const q = findQuestion(questionId)
   if (!q) return c.json({ error: 'Unknown question' }, 404)
-  return c.json(await ai.grade(q, answer ?? ''))
+  return c.json(await ai.grade(q, answer ?? '', levelsText()))
 })
 
 app.post('/api/generate', async (c) => {
   needAI()
-  const { topic, difficulty, count = 5 } = await c.req.json<{ topic: TopicId; difficulty: Difficulty; count?: number }>()
-  const pool = allQuestions().filter((q) => q.topic === topic)
+  const { topic, difficulty, count = 5, kind } = await c.req.json<{ topic: TopicId; difficulty: Difficulty; count?: number; kind?: 'scenario' }>()
+  const pool = allQuestions().filter((q) => q.topic === topic && q.kind === kind)
   const states = cardStates(db.attempts())
   const weak = pool
     .filter((q) => (states.get(q.id)?.box ?? 99) === 0)
     .slice(-15)
     .map((q) => q.q)
   const avoid = pool.filter((q) => q.difficulty === difficulty).map((q) => q.q).slice(-80)
-  const made = await ai.generate({ topic, difficulty, count: Math.min(10, count), avoid, weak })
+  const made = await ai.generate({ topic, difficulty, count: Math.min(10, count), avoid, weak, kind, levels: levelsText() })
   made.forEach(db.saveAiQuestion)
   return c.json({ questions: made })
 })
@@ -90,6 +97,23 @@ app.post('/api/explain/:id/revise', async (c) => {
   const e = { questionId: id, markdown: r.markdown, mermaid: r.mermaid || undefined, updatedAt: Date.now() }
   db.saveExplanation(e)
   return c.json(e)
+})
+
+// Improvement notes for Claude to pick up next session
+app.get('/api/improvements', (c) => c.json({ improvements: db.improvements() }))
+app.post('/api/improvements', async (c) => {
+  const { id, text } = await c.req.json<{ id: string; text: string }>()
+  if (!id || !text?.trim()) return c.json({ error: 'Write something first' }, 400)
+  db.addImprovement(id, text.trim().slice(0, 4000))
+  return c.json({ ok: true })
+})
+app.post('/api/improvements/:id/:status{open|done}', (c) => {
+  db.setImprovementStatus(c.req.param('id'), c.req.param('status') as 'open' | 'done')
+  return c.json({ ok: true })
+})
+app.delete('/api/improvements/:id', (c) => {
+  db.deleteImprovement(c.req.param('id'))
+  return c.json({ ok: true })
 })
 
 // Built PWA

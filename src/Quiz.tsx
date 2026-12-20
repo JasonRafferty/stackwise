@@ -1,19 +1,32 @@
-import { useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronsDown, ChevronsUp, PartyPopper, Sparkles, ThumbsDown, TrendingUp, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronsDown, ChevronsUp, PartyPopper, Siren, Sparkles, ThumbsDown, TrendingUp, X } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Grade, type Question, type Score } from '../shared/types.ts'
 import { pickQuestions } from '../shared/srs.ts'
-import { canUseAI, gradeAnswer, hideQuestion, recordAttempt, updateSettings, useStore } from './store.ts'
+import { canUseAI, gradeAnswer, hideQuestion, recordAttempt, setActive, updateSettings, useStore } from './store.ts'
 import { TopicIcon } from './icons.tsx'
 
 const shuffle = <T,>(a: T[]) => a.map((v) => [Math.random(), v] as const).sort((x, y) => x[0] - y[0]).map((x) => x[1])
 const VERDICT: Record<Score, string> = { 2: 'Spot on', 1: 'Partly there', 0: 'Not quite' }
 const ICON: Record<Score, React.ReactNode> = { 2: <Check size={22} strokeWidth={3} />, 1: <span>~</span>, 0: <X size={22} strokeWidth={3} /> }
 
-export function Quiz(props: { title: string; questions: Question[]; pool?: Question[]; back: () => void; done: () => void; learn: (q: Question) => void }) {
+export function Quiz(props: {
+  title: string
+  questions: Question[]
+  pool?: Question[]
+  start?: { i: number; scores: Score[] }
+  back: () => void
+  done: () => void
+  learn: (q: Question) => void
+}) {
   const s = useStore()
-  const [i, setI] = useState(0)
-  const [scores, setScores] = useState<Score[]>([])
+  const [i, setI] = useState(props.start?.i ?? 0)
+  const [scores, setScores] = useState<Score[]>(props.start?.scores ?? [])
   const [questions, setQuestions] = useState(props.questions)
+
+  // Save progress on the phone so this quiz can be resumed from home, even after closing the app
+  useEffect(() => {
+    setActive({ title: props.title, questionIds: questions.map((q) => q.id), poolIds: props.pool?.map((q) => q.id), i, scores })
+  }, [i, scores, questions, props.title, props.pool])
   const [toast, setToast] = useState('')
   const q = questions[i]
 
@@ -160,9 +173,15 @@ function Card({ q, next, learn, shiftLevel }: { q: Question; next: (s: Score) =>
             </span>
           )}
         </div>
-        <p className="question" data-testid="question">
+        {q.kind === 'scenario' && (
+          <p className="scenario-label">
+            <Siren size={14} strokeWidth={2.4} /> Scenario · what's wrong, and how would you fix it?
+          </p>
+        )}
+        <p className={`question ${q.kind === 'scenario' ? 'scenario' : ''}`} data-testid="question">
           {q.q}
         </p>
+        {q.log && <pre className="log" data-testid="log">{q.log}</pre>}
         <div className="level-row">
           <button className="mini" disabled={q.difficulty === 1} onClick={() => shiftLevel(-1)}>
             <ChevronsDown size={15} strokeWidth={2.4} /> Too hard
@@ -176,7 +195,7 @@ function Card({ q, next, learn, shiftLevel }: { q: Question; next: (s: Score) =>
           <>
             <textarea
               data-testid="answer"
-              placeholder="Type your answer in your own words…"
+              placeholder={q.kind === 'scenario' ? 'What is the likely cause, and what would you do?' : 'Type your answer in your own words…'}
               autoComplete="off"
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}

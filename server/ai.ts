@@ -64,12 +64,19 @@ function chatJSON<T>(system: string, user: string): Promise<T> {
   )
 }
 
-export async function grade(q: Question, answer: string): Promise<Grade> {
+export async function grade(q: Question, answer: string, levels = ''): Promise<Grade> {
   const r = await chatJSON<{ score: number; feedback: string; modelAnswer: string }>(
-    `You mark short free-text quiz answers. Score 0 (wrong or blank), 1 (partly right / missing a key point)
+    q.kind === 'scenario'
+      ? `You mark a troubleshooting answer to a real-life incident scenario. Score 2 if they found the likely root
+cause (and ideally a sensible fix or next check), 1 if they are on the right track or only gave a generic step
+("check the logs"), 0 if wrong or blank. Exact wording does not matter. "feedback": 1-2 short sentences on what
+they got and what clue they missed (point at the evidence). "modelAnswer": root cause + fix in max 2 sentences.
+The learner's current level per topic: ${levels || 'unknown'}.`
+      : `You mark short free-text quiz answers. Score 0 (wrong or blank), 1 (partly right / missing a key point)
 or 2 (right - wording does not need to match, the idea does). "feedback": 1-2 short sentences saying what was
-right and what was missed. "modelAnswer": a short, simple model answer (max 2 sentences).`,
-    JSON.stringify({ question: q.q, referenceAnswer: q.answer, learnerAnswer: answer }),
+right and what was missed. "modelAnswer": a short, simple model answer (max 2 sentences).
+The learner's current level per topic: ${levels || 'unknown'}.`,
+    JSON.stringify({ question: q.q, evidence: q.log, referenceAnswer: q.answer, learnerAnswer: answer }),
   )
   const score = (Math.max(0, Math.min(2, Math.round(Number(r.score) || 0))) as Score)
   return { score, feedback: String(r.feedback ?? ''), modelAnswer: String(r.modelAnswer || q.answer) }
@@ -81,9 +88,19 @@ export async function generate(opts: {
   count: number
   avoid: string[]
   weak: string[]
+  kind?: 'scenario'
+  levels?: string
 }): Promise<Question[]> {
   const topic = TOPICS.find((t) => t.id === opts.topic)!.name
+  const scenario = opts.kind === 'scenario'
   const r = await chatJSON<{ questions: Array<Omit<Question, 'id' | 'topic' | 'difficulty' | 'source'> & { confidence?: number }> }>(
+    (scenario
+      ? `You write realistic troubleshooting scenarios (things going wrong at work) for the learner to diagnose.
+Each item's "q" is the situation in 1-3 sentences (what they see, what changed), and add "log": a short, realistic
+error message, log excerpt, command output or config snippet (use \n for new lines) holding the key clue. "answer"
+is the root cause and fix in max 2 sentences; "options"[0] is the right diagnosis, the other 3 plausible wrong ones.
+`
+      : '') +
     `You write quiz questions. Return {"questions":[...]} with exactly ${opts.count} items, each:
 {"role": job role this belongs to (e.g. "SRE", "Network Engineer", "Backend Developer", "Platform Engineer",
 "Solutions Architect", "QA Automation"), "q": the question (one sentence, answerable in 1-2 sentences),
@@ -92,7 +109,7 @@ other 3 are plausible but clearly wrong, "explain": 1-2 sentences on why, "autom
 this matters to a Playwright/test automation engineer, "confidence": 0-1 how sure you are the facts are correct}.
 Only use well-established facts. Do not repeat or rephrase any question in "avoid".
 Lean towards the concepts in "weakSpots" (questions the learner got wrong) without copying them.`,
-    JSON.stringify({ topic, difficulty: DIFFICULTIES[opts.difficulty], avoid: opts.avoid, weakSpots: opts.weak }),
+    JSON.stringify({ topic, difficulty: DIFFICULTIES[opts.difficulty], learnerLevels: opts.levels, avoid: opts.avoid, weakSpots: opts.weak }),
   )
   return (r.questions ?? [])
     .filter((x) => (x.confidence ?? 1) >= 0.7 && x.q && x.answer && Array.isArray(x.options) && x.options.length === 4)
@@ -107,6 +124,7 @@ Lean towards the concepts in "weakSpots" (questions the learner got wrong) witho
       explain: String(x.explain ?? ''),
       automation: x.automation ? String(x.automation) : undefined,
       source: 'ai' as const,
+      ...(scenario ? { kind: 'scenario' as const, log: x.log ? String(x.log) : undefined } : {}),
     }))
 }
 
@@ -120,7 +138,7 @@ diagram genuinely would not help.`
 export async function explain(q: Question, baseDiagram?: string) {
   return chatJSON<{ markdown: string; mermaid: string }>(
     `You teach one concept behind a quiz question. Return {"markdown","mermaid"}.\n${EXPLAIN_RULES}`,
-    JSON.stringify({ question: q.q, answer: q.answer, why: q.explain, existingDiagram: baseDiagram ?? null }),
+    JSON.stringify({ question: q.q, evidence: q.log, answer: q.answer, why: q.explain, existingDiagram: baseDiagram ?? null }),
   )
 }
 

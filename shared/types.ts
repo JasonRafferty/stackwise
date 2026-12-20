@@ -29,6 +29,10 @@ export interface Question {
   /** Key into the hand-made diagram library */
   concept?: string
   source?: 'seed' | 'ai'
+  /** 'scenario' = troubleshooting a real-life incident */
+  kind?: 'scenario'
+  /** Error message / logs shown with a scenario */
+  log?: string
 }
 
 /** 0 = wrong, 1 = partly right, 2 = right */

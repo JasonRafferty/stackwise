@@ -1,8 +1,10 @@
-import { ArrowLeft } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowLeft, Check, ChevronRight, Lightbulb, RotateCcw, Trash2 } from 'lucide-react'
+import type { View } from './App.tsx'
 import { DIFFICULTIES } from '../shared/types.ts'
-import { allQuestions, updateSettings, useStore } from './store.ts'
+import { addImprovement, allQuestions, deleteImprovement, listImprovements, setImprovementStatus, updateSettings, useStore, type Improvement } from './store.ts'
 
-export function SettingsScreen({ back }: { back: () => void }) {
+export function SettingsScreen({ back, go }: { back: () => void; go: (v: View) => void }) {
   const s = useStore()
   const { level, mcWhenOnline, quizLength } = s.settings
   const aiCount = s.questions.length
@@ -22,11 +24,11 @@ export function SettingsScreen({ back }: { back: () => void }) {
       <div className="seg" role="radiogroup" aria-label="Level">
         {([1, 2, 3, 0] as const).map((d) => (
           <button key={d} role="radio" aria-checked={level === d} onClick={() => updateSettings({ level: d })}>
-            {d ? DIFFICULTIES[d] : 'Mixed'}
+            {d ? DIFFICULTIES[d] : 'Auto'}
           </button>
         ))}
       </div>
-      <p className="hint">You can also tap Too easy or Too hard on any question.</p>
+      <p className="hint">Auto uses your own level in each topic (see Stats). You can also tap Too easy or Too hard on any question.</p>
 
       <p className="label">Answer style when online</p>
       <div className="seg" role="radiogroup" aria-label="Answer style">
@@ -47,6 +49,18 @@ export function SettingsScreen({ back }: { back: () => void }) {
           </button>
         ))}
       </div>
+
+      <p className="label">Feedback</p>
+      <button className="guide-row" onClick={() => go({ name: 'improvements' })} data-testid="open-improvements">
+        <span className="stat-ico">
+          <Lightbulb size={16} />
+        </span>
+        <span className="topic-copy">
+          <b>Improvements</b>
+          <small>Ideas and fixes for the app</small>
+        </span>
+        <ChevronRight size={18} className="muted" />
+      </button>
 
       <p className="label">Status</p>
       <div className="card settings-list">
@@ -73,6 +87,100 @@ export function SettingsScreen({ back }: { back: () => void }) {
           <b>{s.pending.length}</b>
         </div>
       </div>
+    </>
+  )
+}
+
+/** Notes for Claude: saved on the server, picked up and built next session. */
+export function Improvements({ back }: { back: () => void }) {
+  const [items, setItems] = useState<Improvement[] | null>(null)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = () =>
+    listImprovements()
+      .then(setItems)
+      .catch(() => setError('Could not load improvements. Are you online?'))
+  useEffect(() => {
+    void load()
+  }, [])
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+      await load()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const open = items?.filter((x) => x.status === 'open') ?? []
+  const done = items?.filter((x) => x.status === 'done') ?? []
+  const row = (x: Improvement) => (
+    <div className="card improvement" key={x.id} data-status={x.status} data-testid="improvement">
+      <p>{x.text}</p>
+      <div className="improvement-foot">
+        <small className="muted">
+          {x.status === 'done' ? `Done ${new Date(x.done ?? x.created).toLocaleDateString('en-GB')}` : `Added ${new Date(x.created).toLocaleDateString('en-GB')}`}
+        </small>
+        <span>
+          <button className="mini" disabled={busy} onClick={() => run(() => setImprovementStatus(x.id, x.status === 'done' ? 'open' : 'done'))}>
+            {x.status === 'done' ? <><RotateCcw size={14} /> Reopen</> : <><Check size={14} /> Done</>}
+          </button>
+          <button className="mini" disabled={busy} aria-label="Delete" onClick={() => run(() => deleteImprovement(x.id))}>
+            <Trash2 size={14} />
+          </button>
+        </span>
+      </div>
+    </div>
+  )
+
+  return (
+    <>
+      <header className="top">
+        <button className="round" onClick={back} aria-label="Back">
+          <ArrowLeft size={20} strokeWidth={2.4} />
+        </button>
+        <div className="title">
+          <h1 className="sm">Improvements</h1>
+        </div>
+      </header>
+      <p className="hint" style={{ marginTop: 0 }}>
+        Write anything you want changed or added. Claude picks these up next time you ask it to work on Stackwise.
+      </p>
+      <textarea
+        data-testid="improvement-text"
+        placeholder="e.g. Make the scenario logs bigger"
+        autoComplete="off"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        disabled={busy}
+      />
+      <button className="btn" disabled={busy || !text.trim()} onClick={() => run(async () => (await addImprovement(text.trim()), setText('')))}>
+        {busy ? <span className="spinner" /> : 'Add improvement'}
+      </button>
+      {error && (
+        <p className="small" style={{ color: 'var(--bad)', marginTop: 8 }}>
+          {error}
+        </p>
+      )}
+      {items && (
+        <>
+          <p className="label">Open · {open.length}</p>
+          {open.length ? open.map(row) : <p className="muted small">Nothing open.</p>}
+          {done.length > 0 && (
+            <>
+              <p className="label">Done · {done.length}</p>
+              {done.map(row)}
+            </>
+          )}
+        </>
+      )}
     </>
   )
 }

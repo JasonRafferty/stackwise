@@ -4,7 +4,7 @@ test('home: quiz me, level picker, collapsible topics, no AI status line', async
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Stackwise' })).toBeVisible()
   await expect(page.getByText(/AI marking/)).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /Quiz me/ })).toContainText('10 questions · Beginner')
+  await expect(page.getByRole('button', { name: /Quiz me/ })).toContainText('10 questions · At your level')
   await page.getByRole('radio', { name: 'Senior' }).click()
   await expect(page.getByRole('button', { name: /Quiz me/ })).toContainText('Senior')
   await expect(page.getByRole('button', { name: /Networking & DNS/ })).toHaveCount(0)
@@ -108,4 +108,54 @@ test('stats show accuracy after answering', async ({ page }) => {
   await page.getByRole('tab', { name: 'Stats' }).click()
   await expect(page.getByTestId('kpi-accuracy')).toHaveText(/\d+%/)
   await expect(page.getByText('By topic')).toBeVisible()
+})
+
+test('leaving a quiz shows Resume, which carries on from the same question, even after a reload', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Quiz me/ }).click()
+  for (let i = 0; i < 2; i++) {
+    await page.locator('.option').first().click()
+    await page.getByRole('button', { name: /Next/ }).click()
+  }
+  const third = await page.getByTestId('question').textContent()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await expect(page.getByTestId('resume')).toContainText('Question 3 of 10')
+  await page.reload()
+  await page.getByTestId('resume').click()
+  await expect(page.locator('.status')).toHaveText('Question 3 of 10')
+  await expect(page.getByTestId('question')).toHaveText(third!)
+})
+
+test('scenarios show the situation with its log and can be answered', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Scenarios/ }).click()
+  await expect(page.getByText(/Scenario · what's wrong/)).toBeVisible()
+  await expect(page.getByTestId('log')).not.toBeEmpty()
+  await page.locator('.option').first().click()
+  await expect(page.getByTestId('result')).toContainText('Model answer')
+})
+
+test('improvements can be added and ticked off from settings', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByTestId('open-improvements').click()
+  const note = `Test note ${Date.now()}`
+  await page.getByTestId('improvement-text').fill(note)
+  await page.getByRole('button', { name: 'Add improvement' }).click()
+  const item = page.getByTestId('improvement').filter({ hasText: note })
+  await expect(item).toHaveAttribute('data-status', 'open')
+  await item.getByRole('button', { name: 'Done' }).click()
+  await expect(item).toHaveAttribute('data-status', 'done')
+  await item.getByRole('button', { name: 'Delete' }).click()
+  await expect(item).toHaveCount(0)
+})
+
+test('stats show your level in every topic', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Quiz me/ }).click()
+  await page.locator('.option').first().click()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('tab', { name: 'Stats' }).click()
+  await expect(page.getByTestId('levels').locator('.stat-row')).toHaveCount(6)
+  await expect(page.getByTestId('levels')).toContainText(/more right answers? at Beginner to reach Intermediate/)
 })

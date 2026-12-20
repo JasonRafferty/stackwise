@@ -20,7 +20,7 @@ export function GuideScreen({ guide, back, go }: { guide: Guide; back: () => voi
   }, [guide])
 
   const related = useMemo(() => {
-    const qs = allQuestions(s).filter((q) => q.topic === guide.topic)
+    const qs = allQuestions(s).filter((q) => q.topic === guide.topic && !q.kind)
     const exact = qs.filter((q) => q.concept && guide.concepts.includes(q.concept))
     return exact.length >= 3 ? exact : qs
   }, [s, guide])

@@ -5,6 +5,7 @@ import dev from './dev.ts'
 import devops from './devops.ts'
 import infra from './infra.ts'
 import auto from './auto.ts'
+import scenarios from './scenarios.ts'
 
 /**
  * Compact row: [difficulty, role, question, model answer, [correct, wrong, wrong, wrong], why, automation?, concept?]
@@ -35,3 +36,22 @@ export const SEED: Question[] = [
   ...build('infra', infra),
   ...build('auto', auto),
 ]
+
+/** Troubleshooting scenarios, mixed topics. Kept out of normal quizzes. */
+export const SCENARIOS: Question[] = scenarios.map(([topic, difficulty, role, q, log, answer, options, explain, automation, concept], i) => ({
+  id: `scn-${i + 1}`,
+  kind: 'scenario' as const,
+  topic,
+  difficulty,
+  role,
+  q,
+  log,
+  answer,
+  options,
+  explain,
+  automation: automation || undefined,
+  concept: concept || undefined,
+  source: 'seed' as const,
+}))
+
+SEED.push(...SCENARIOS)

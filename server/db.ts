@@ -76,3 +76,40 @@ export function saveExplanation(e: Explanation) {
     e.updatedAt,
   )
 }
+
+db.exec(`CREATE TABLE IF NOT EXISTS improvements (
+  id TEXT PRIMARY KEY, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created INTEGER NOT NULL, done INTEGER
+)`)
+
+export interface Improvement {
+  id: string
+  text: string
+  status: 'open' | 'done'
+  created: number
+  done?: number
+}
+
+export function improvements(): Improvement[] {
+  return db
+    .prepare('SELECT * FROM improvements ORDER BY created DESC')
+    .all()
+    .map((r) => ({
+      id: String(r.id),
+      text: String(r.text),
+      status: r.status === 'done' ? 'done' : 'open',
+      created: Number(r.created),
+      done: r.done == null ? undefined : Number(r.done),
+    }))
+}
+
+export function addImprovement(id: string, text: string) {
+  db.prepare('INSERT OR IGNORE INTO improvements (id, text, created) VALUES (?, ?, ?)').run(id, text, Date.now())
+}
+
+export function setImprovementStatus(id: string, status: 'open' | 'done') {
+  db.prepare('UPDATE improvements SET status = ?, done = ? WHERE id = ?').run(status, status === 'done' ? Date.now() : null, id)
+}
+
+export function deleteImprovement(id: string) {
+  db.prepare('DELETE FROM improvements WHERE id = ?').run(id)
+}

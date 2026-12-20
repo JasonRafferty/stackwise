@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BrainCircuit, ChevronDown, ChevronRight, Flame, Play, Settings as Gear, Sparkles, Target, Trophy } from 'lucide-react'
+import { BrainCircuit, ChevronDown, ChevronRight, Flame, Play, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Question, type TopicId } from '../shared/types.ts'
 import { dueQuestions, pickQuestions, topicStats } from '../shared/srs.ts'
 import { analytics } from '../shared/analytics.ts'
 import { GUIDES } from '../shared/guides.ts'
 import { allQuestions, canUseAI, generateQuestions, updateSettings, useStore } from './store.ts'
+import { SEED } from '../shared/bank/index.ts'
+import { atLevel, topicLevels } from '../shared/levels.ts'
 import { TopicIcon } from './icons.tsx'
-import { atLevel, type View } from './App.tsx'
+import type { View } from './App.tsx'
 
 const PAGES = ['Quiz', 'Learn', 'Stats'] as const
 
@@ -115,6 +117,7 @@ function StatsPage({ go }: { go: (v: View) => void }) {
   const s = useStore()
   const questions = useMemo(() => allQuestions(s), [s])
   const a = useMemo(() => analytics(questions, s.attempts), [questions, s.attempts])
+  const levels = useMemo(() => topicLevels(questions, s.attempts), [questions, s.attempts])
   const pct = (x: number) => `${Math.round(x * 100)}%`
   const topics = [...a.topics].sort((x, y) => y.accuracy - x.accuracy)
   const strongest = topics.filter((t) => t.attempts >= 3 && t.accuracy > 0)[0]
@@ -166,8 +169,8 @@ function StatsPage({ go }: { go: (v: View) => void }) {
               className="tile grad small-stat"
               data-topic={weakest.key}
               onClick={() => {
-                const pool = questions.filter((q) => q.topic === weakest.key)
-                go({ name: 'quiz', title: `Practise ${name(weakest.key)}`, pool, questions: pickQuestions(atLevel(pool, s.settings.level), s.attempts, s.settings.quizLength) })
+                const pool = questions.filter((q) => q.topic === weakest.key && !q.kind)
+                go({ name: 'quiz', title: `Practise ${name(weakest.key)}`, pool, questions: pickQuestions(atLevel(pool, s.settings.level, levels), s.attempts, s.settings.quizLength) })
               }}
             >
               <small>Needs work · tap to practise</small>
@@ -177,6 +180,26 @@ function StatsPage({ go }: { go: (v: View) => void }) {
           )}
         </div>
       )}
+
+      <p className="label">Your level</p>
+      <div className="card stats" data-testid="levels">
+        {levels.map((l) => (
+          <div className="stat-row level-row-stat" key={l.topic} data-topic={l.topic}>
+            <span className="stat-ico">
+              <TopicIcon topic={l.topic} size={16} />
+            </span>
+            <span>{name(l.topic)}</span>
+            <em className="lvl">{l.mastered ? 'Mastered' : DIFFICULTIES[l.level]}</em>
+            <span />
+            <span className="track">
+              <span style={{ width: `${l.mastered ? 100 : Math.max(4, (Math.min(l.recent, 10) / 10) * Math.min(1, l.accuracy / 0.8) * 100)}%` }} />
+            </span>
+            <span />
+            <small className="muted">{l.progress}</small>
+          </div>
+        ))}
+      </div>
+      <p className="hint">You pass a level by scoring 80% or more over your last 10 answers at it. Auto quizzes use these levels.</p>
 
       <p className="label">Last 14 days</p>
       <div className="card">
@@ -270,9 +293,13 @@ function StatsPage({ go }: { go: (v: View) => void }) {
 function QuizPage({ go }: { go: (v: View) => void }) {
   const s = useStore()
   const level = s.settings.level
-  const questions = useMemo(() => allQuestions(s), [s])
-  const due = useMemo(() => dueQuestions(questions, s.attempts), [questions, s.attempts])
+  const everything = useMemo(() => allQuestions(s), [s])
+  const questions = useMemo(() => everything.filter((q) => !q.kind), [everything])
+  const scenarios = useMemo(() => everything.filter((q) => q.kind === 'scenario'), [everything])
+  const levels = useMemo(() => topicLevels(everything, s.attempts), [everything, s.attempts])
+  const due = useMemo(() => dueQuestions(everything, s.attempts), [everything, s.attempts])
   const stats = useMemo(() => topicStats(questions, s.attempts, TOPICS.map((t) => t.id)), [questions, s.attempts])
+  const [busyScn, setBusyScn] = useState(false)
   const [topicsOpen, setTopicsOpen] = useState(() => localStorage.getItem('sw.topicsOpen') === '1')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -282,14 +309,38 @@ function QuizPage({ go }: { go: (v: View) => void }) {
     setTopicsOpen(!topicsOpen)
   }
 
-  const quiz = (title: string, pool: Question[]) => go({ name: 'quiz', title, pool, questions: pickQuestions(atLevel(pool, level), s.attempts, s.settings.quizLength) })
+  const quiz = (title: string, pool: Question[], n = s.settings.quizLength) =>
+    go({ name: 'quiz', title, pool, questions: pickQuestions(atLevel(pool, level, levels), s.attempts, n) })
+
+  const resume = () => {
+    const a = s.active!
+    const byId = new Map([...SEED, ...s.questions].map((q) => [q.id, q]))
+    const ids = (xs?: string[]) => (xs ?? []).map((id) => byId.get(id)).filter((q): q is Question => !!q)
+    go({ name: 'quiz', title: a.title, questions: ids(a.questionIds), pool: a.poolIds ? ids(a.poolIds) : undefined, start: { i: a.i, scores: a.scores } })
+  }
+
+  /** AI scenario aimed at a random topic, at your level for it */
+  const newScenario = async () => {
+    setBusyScn(true)
+    setError('')
+    try {
+      const t = TOPICS[Math.floor(Math.random() * TOPICS.length)].id
+      const made = await generateQuestions(t, level || levels.find((l) => l.topic === t)!.level, 3, 'scenario')
+      if (!made.length) throw new Error('No scenarios came back, try again')
+      go({ name: 'quiz', title: 'New scenarios', questions: made })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusyScn(false)
+    }
+  }
 
   const generate = async () => {
     setBusy(true)
     setError('')
     try {
       const weakest = [...stats].sort((a, b) => (a.attempts ? a.accuracy : 0.5) - (b.attempts ? b.accuracy : 0.5))[0].topic as TopicId
-      const made = await generateQuestions(weakest, level || 2, 5)
+      const made = await generateQuestions(weakest, level || levels.find((l) => l.topic === weakest)!.level, 5)
       if (!made.length) throw new Error('No questions came back, try again')
       go({ name: 'quiz', title: 'New questions', questions: made })
     } catch (e) {
@@ -302,22 +353,54 @@ function QuizPage({ go }: { go: (v: View) => void }) {
   return (
     <>
 
+      {s.active && (
+        <button className="resume" onClick={resume} data-testid="resume">
+          <RotateCcw size={18} strokeWidth={2.4} />
+          <span>
+            <b>Resume {s.active.title}</b>
+            <small>
+              Question {s.active.i + 1} of {s.active.questionIds.length}
+            </small>
+          </span>
+          <ChevronRight size={18} />
+        </button>
+      )}
+
       <button className="tile wide grad hero" data-topic="arch" onClick={() => quiz('Quiz me', questions)}>
         <span className="ico">
           <Play size={22} strokeWidth={2.4} fill="currentColor" />
         </span>
         <span>
           <b>Quiz me</b>
-          <small>{s.settings.quizLength} questions · {level ? DIFFICULTIES[level] : 'Mixed levels'}</small>
+          <small>{s.settings.quizLength} questions · {level ? DIFFICULTIES[level] : 'At your level'}</small>
         </span>
       </button>
 
       <div className="seg level" role="radiogroup" aria-label="Level">
         {([1, 2, 3, 0] as const).map((d) => (
           <button key={d} role="radio" aria-checked={level === d} onClick={() => updateSettings({ level: d })}>
-            {d ? DIFFICULTIES[d] : 'Mixed'}
+            {d ? DIFFICULTIES[d] : 'Auto'}
           </button>
         ))}
+      </div>
+
+      <div className="grid" style={{ marginTop: 12 }}>
+        <button className="tile small grad" data-topic="infra" onClick={() => quiz('Scenarios', scenarios, 5)}>
+          <span className="ico">
+            <Siren size={20} strokeWidth={2.2} />
+          </span>
+          <span>
+            <b>Scenarios</b>
+            <small>Real incidents to fix</small>
+          </span>
+        </button>
+        <button className="tile small" disabled={busyScn || !canUseAI()} onClick={newScenario}>
+          <span className="ico">{busyScn ? <span className="spinner" /> : <Wand2 size={20} strokeWidth={2.2} />}</span>
+          <span>
+            <b>New scenarios</b>
+            <small>{canUseAI() ? 'AI, mixed topics' : 'Needs a connection'}</small>
+          </span>
+        </button>
       </div>
 
       <div className="grid" style={{ marginTop: 12 }}>

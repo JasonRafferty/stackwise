@@ -1,22 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Question } from '../shared/types.ts'
+import type { Question, Score } from '../shared/types.ts'
 import type { Guide } from '../shared/guides.ts'
-import { sync, type Settings } from './store.ts'
+import { sync } from './store.ts'
 import { Quiz } from './Quiz.tsx'
 import { Learn } from './Learn.tsx'
 import { Home } from './Home.tsx'
 import { GuideScreen } from './Guide.tsx'
-import { SettingsScreen } from './Settings.tsx'
+import { Improvements, SettingsScreen } from './Settings.tsx'
 
 export type View =
   | { name: 'home' }
   /** pool = every question this quiz may draw from (any level), so "too easy/hard" can swap in others */
-  | { name: 'quiz'; title: string; questions: Question[]; pool?: Question[] }
+  | { name: 'quiz'; title: string; questions: Question[]; pool?: Question[]; start?: { i: number; scores: Score[] } }
+  | { name: 'improvements' }
   | { name: 'learn'; question: Question }
   | { name: 'settings' }
   | { name: 'guide'; guide: Guide }
 
-export const atLevel = (qs: Question[], level: Settings['level']) => (level ? qs.filter((q) => q.difficulty === level) : qs)
 
 export function App() {
   const [stack, setStack] = useState<View[]>([{ name: 'home' }])
@@ -61,10 +61,11 @@ export function App() {
         >
           {v.name === 'home' && <Home go={go} />}
           {v.name === 'quiz' && (
-            <Quiz title={v.title} questions={v.questions} pool={v.pool} back={back} done={home} learn={(q) => go({ name: 'learn', question: q })} />
+            <Quiz title={v.title} questions={v.questions} pool={v.pool} start={v.start} back={back} done={home} learn={(q) => go({ name: 'learn', question: q })} />
           )}
           {v.name === 'learn' && <Learn question={v.question} back={back} />}
-          {v.name === 'settings' && <SettingsScreen back={back} />}
+          {v.name === 'settings' && <SettingsScreen back={back} go={go} />}
+          {v.name === 'improvements' && <Improvements back={back} />}
           {v.name === 'guide' && <GuideScreen guide={v.guide} back={back} go={go} />}
         </div>
       ))}
