@@ -99,6 +99,7 @@ export async function generate(opts: {
 Each item's "q" is the situation in 1-3 sentences (what they see, what changed), and add "log": a short, realistic
 error message, log excerpt, command output or config snippet (use \n for new lines) holding the key clue. "answer"
 is the root cause and fix in max 2 sentences; "options"[0] is the right diagnosis, the other 3 plausible wrong ones.
+These scenario rules override the one-sentence question rule below.
 `
       : '') +
     `You write quiz questions. Return {"questions":[...]} with exactly ${opts.count} items, each:

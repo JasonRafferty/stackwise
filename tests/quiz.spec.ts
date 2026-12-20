@@ -33,7 +33,7 @@ test('quiz me in multiple choice records progress and syncs to the server', asyn
 test('learn more shows the hand-made diagram without AI', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Topics' }).click()
-  await page.getByRole('button', { name: /Networking & DNS/ }).click()
+  await page.locator('.topic-list').getByRole('button', { name: /Networking & DNS/ }).click()
   // answer until we hit a question that has a diagram concept, then open Learn more
   for (let i = 0; i < 10; i++) {
     await page.getByRole('button', { name: "I don't know" }).click()
@@ -44,7 +44,7 @@ test('learn more shows the hand-made diagram without AI', async ({ page }) => {
       await expect(page.getByTestId('explanation')).toContainText('Connect to the internet')
       return
     }
-    await page.getByRole('button', { name: 'Back' }).click()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
     await page.getByRole('button', { name: /Next/ }).click()
   }
   throw new Error('No question with a diagram found')
@@ -66,7 +66,7 @@ test('settings screen opens from the gear and changes quiz length', async ({ pag
   await page.getByRole('button', { name: 'Settings' }).click()
   await expect(page.getByTestId('ai-status')).toHaveText('Unavailable')
   await page.getByRole('radio', { name: '5', exact: true }).click()
-  await page.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.getByRole('button', { name: /Quiz me/ })).toContainText('5 questions')
 })
 
@@ -104,7 +104,7 @@ test('stats show accuracy after answering', async ({ page }) => {
     await page.locator('.option').first().click()
     await page.getByRole('button', { name: /Next/ }).click()
   }
-  await page.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
   await page.getByRole('tab', { name: 'Stats' }).click()
   await expect(page.getByTestId('kpi-accuracy')).toHaveText(/\d+%/)
   await expect(page.getByText('By topic')).toBeVisible()
@@ -118,7 +118,7 @@ test('leaving a quiz shows Resume, which carries on from the same question, even
     await page.getByRole('button', { name: /Next/ }).click()
   }
   const third = await page.getByTestId('question').textContent()
-  await page.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.getByTestId('resume')).toContainText('Question 3 of 10')
   await page.reload()
   await page.getByTestId('resume').click()
@@ -154,8 +154,21 @@ test('stats show your level in every topic', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /Quiz me/ }).click()
   await page.locator('.option').first().click()
-  await page.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
   await page.getByRole('tab', { name: 'Stats' }).click()
   await expect(page.getByTestId('levels').locator('.stat-row')).toHaveCount(6)
   await expect(page.getByTestId('levels')).toContainText(/more right answers? at Beginner to reach Intermediate/)
+})
+
+test('resuming after answering (before Next) skips to the next question instead of asking it again', async ({ page, request }) => {
+  await page.goto('/')
+  const before = (await (await request.get('/api/attempts')).json()).attempts.length
+  await page.getByRole('button', { name: /Quiz me/ }).click()
+  await page.locator('.option').first().click()
+  await expect(page.getByTestId('result')).toBeVisible()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByTestId('resume')).toContainText('Question 2 of 10')
+  await page.getByTestId('resume').click()
+  await expect(page.locator('.status')).toHaveText('Question 2 of 10')
+  await expect.poll(async () => (await (await request.get('/api/attempts')).json()).attempts.length).toBe(before + 1)
 })

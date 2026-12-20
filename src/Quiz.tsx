@@ -22,11 +22,20 @@ export function Quiz(props: {
   const [i, setI] = useState(props.start?.i ?? 0)
   const [scores, setScores] = useState<Score[]>(props.start?.scores ?? [])
   const [questions, setQuestions] = useState(props.questions)
+  /** Score of the current question once answered (before Next), so resuming never asks it twice */
+  const [answered, setAnswered] = useState<Score | null>(null)
 
   // Save progress on the phone so this quiz can be resumed from home, even after closing the app
   useEffect(() => {
-    setActive({ title: props.title, questionIds: questions.map((q) => q.id), poolIds: props.pool?.map((q) => q.id), i, scores })
-  }, [i, scores, questions, props.title, props.pool])
+    const done = answered !== null
+    setActive({
+      title: props.title,
+      questionIds: questions.map((q) => q.id),
+      poolIds: props.pool?.map((q) => q.id),
+      i: done ? i + 1 : i,
+      scores: done ? [...scores, answered] : scores,
+    })
+  }, [i, scores, answered, questions, props.title, props.pool])
   const [toast, setToast] = useState('')
   const q = questions[i]
 
@@ -90,8 +99,10 @@ export function Quiz(props: {
         q={q}
         learn={() => props.learn(q)}
         shiftLevel={shiftLevel}
+        answered={setAnswered}
         next={(s) => {
-          setScores((x) => [...x, s])
+          setAnswered(null)
+          if (s !== null) setScores((x) => [...x, s])
           setI((n) => n + 1)
         }}
       />
@@ -100,7 +111,7 @@ export function Quiz(props: {
   )
 }
 
-function Card({ q, next, learn, shiftLevel }: { q: Question; next: (s: Score) => void; learn: () => void; shiftLevel: (dir: 1 | -1) => void }) {
+function Card({ q, next, learn, shiftLevel, answered }: { q: Question; next: (s: Score | null) => void; learn: () => void; shiftLevel: (dir: 1 | -1) => void; answered: (s: Score) => void }) {
   const s = useStore()
   const textMode = canUseAI() && !s.settings.mcWhenOnline
   const options = useMemo(() => shuffle(q.options.map((text, idx) => ({ text, correct: idx === 0 }))), [q])
@@ -120,6 +131,7 @@ function Card({ q, next, learn, shiftLevel }: { q: Question; next: (s: Score) =>
     setPicked(idx)
     setGrade({ score, feedback: score ? '' : 'The right answer is highlighted in green.', modelAnswer: q.answer })
     recordAttempt({ questionId: q.id, score, mode: 'mc' })
+    answered(score)
   }
 
   const submit = async () => {
@@ -130,6 +142,7 @@ function Card({ q, next, learn, shiftLevel }: { q: Question; next: (s: Score) =>
       const g = await gradeAnswer(q.id, answer.trim())
       setGrade(g)
       recordAttempt({ questionId: q.id, score: g.score, mode: 'text', answer: answer.trim() })
+      answered(g.score)
     } catch (e) {
       setError(`${(e as Error).message}. You can switch to multiple choice instead.`)
     } finally {
@@ -140,12 +153,13 @@ function Card({ q, next, learn, shiftLevel }: { q: Question; next: (s: Score) =>
   const dontKnow = () => {
     setGrade({ score: 0, feedback: "No problem, that's how you learn it.", modelAnswer: q.answer })
     recordAttempt({ questionId: q.id, score: 0, mode: textMode ? 'text' : 'mc', answer: '' })
+    answered(0)
   }
 
   const thumbsDown = async () => {
     await hideQuestion(q.id)
     setToast("Removed. You won't see this question again.")
-    setTimeout(() => next(grade?.score ?? 0), 900)
+    setTimeout(() => next(grade?.score ?? null), 900)
   }
 
   return (

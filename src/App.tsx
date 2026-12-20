@@ -21,11 +21,18 @@ export type View =
 export function App() {
   const [stack, setStack] = useState<View[]>([{ name: 'home' }])
 
+  // Ignore taps while a Back is still in flight, so the screen stack never gets out of step with history
+  const nav = useRef({ backPending: false })
   const go = (v: View) => {
+    if (nav.current.backPending) return
     history.pushState(null, '')
     setStack((s) => [...s, v])
   }
-  const back = () => history.back()
+  const back = () => {
+    if (nav.current.backPending) return
+    nav.current.backPending = true
+    history.back()
+  }
   const home = () => {
     const depth = stack.length - 1
     if (depth > 0) history.go(-depth)
@@ -33,7 +40,10 @@ export function App() {
 
   // Android back gesture / browser back pops a screen
   useEffect(() => {
-    const onPop = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
+    const onPop = () => {
+      nav.current.backPending = false
+      setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
+    }
     addEventListener('popstate', onPop)
     return () => removeEventListener('popstate', onPop)
   }, [])
