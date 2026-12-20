@@ -33,6 +33,8 @@ export interface Question {
   kind?: 'scenario'
   /** Error message / logs shown with a scenario */
   log?: string
+  /** Why each wrong option (options[1..3]) is wrong */
+  whyWrong?: string[]
 }
 
 /** 0 = wrong, 1 = partly right, 2 = right */
@@ -51,6 +53,8 @@ export interface Grade {
   score: Score
   feedback: string
   modelAnswer: string
+  /** Scenarios only: a follow-up question, like an incident review */
+  followUp?: string
 }
 
 export interface Explanation {

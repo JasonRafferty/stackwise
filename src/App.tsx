@@ -71,7 +71,7 @@ export function App() {
         >
           {v.name === 'home' && <Home go={go} />}
           {v.name === 'quiz' && (
-            <Quiz title={v.title} questions={v.questions} pool={v.pool} start={v.start} back={back} done={home} learn={(q) => go({ name: 'learn', question: q })} />
+            <Quiz title={v.title} questions={v.questions} pool={v.pool} start={v.start} back={back} done={home} learn={(q) => go({ name: 'learn', question: q })} guide={(g) => go({ name: 'guide', guide: g })} />
           )}
           {v.name === 'learn' && <Learn question={v.question} back={back} />}
           {v.name === 'settings' && <SettingsScreen back={back} go={go} />}

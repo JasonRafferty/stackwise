@@ -2,12 +2,14 @@ import type { Difficulty, Grade, Question, Score, TopicId } from '../shared/type
 import { DIFFICULTIES, TOPICS } from '../shared/types.ts'
 
 import { spawn } from 'node:child_process'
+import * as codex from './codex.ts'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /** AI runs through the Codex CLI signed in with your ChatGPT account (`codex login`). AI_DISABLED=1 turns it off. */
 export const aiEnabled = () => process.env.AI_DISABLED !== '1'
+export const warm = () => aiEnabled() && codex.warm()
 
 /** Is Codex signed in to ChatGPT? Cached for a minute so the health check stays fast. */
 let loginCache = { at: 0, ok: false }
@@ -26,13 +28,26 @@ export async function aiReady(): Promise<boolean> {
   return ok
 }
 
-/** Runs `codex exec` read-only in an empty temp folder and returns its final message. */
+const parseJSON = <T,>(text: string): T => JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as T
+
+/** Fast path: the warm app-server. Falls back to a one-off `codex exec` if that fails. */
 async function codexJSON<T>(prompt: string): Promise<T> {
+  try {
+    return parseJSON<T>(await codex.ask(prompt))
+  } catch (e) {
+    console.warn('codex app-server failed, falling back to exec:', (e as Error).message)
+    return codexExecJSON<T>(prompt)
+  }
+}
+
+/** Runs `codex exec` read-only in an empty temp folder and returns its final message. */
+async function codexExecJSON<T>(prompt: string): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), 'stackwise-'))
   const out = join(dir, 'last.txt')
   try {
     const args = ['exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-o', out]
     if (process.env.CODEX_MODEL) args.push('-m', process.env.CODEX_MODEL)
+    args.push('-c', `model_reasoning_effort=${process.env.CODEX_EFFORT || 'low'}`)
     args.push('-')
     await new Promise<void>((resolve, reject) => {
       const p = spawn(process.env.CODEX_BIN || 'codex', args, { cwd: dir, stdio: ['pipe', 'ignore', 'pipe'] })
@@ -46,9 +61,7 @@ async function codexJSON<T>(prompt: string): Promise<T> {
       })
       p.stdin.end(prompt)
     })
-    const text = await readFile(out, 'utf8')
-    const json = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
-    return JSON.parse(json) as T
+    return parseJSON<T>(await readFile(out, 'utf8'))
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -65,12 +78,14 @@ function chatJSON<T>(system: string, user: string): Promise<T> {
 }
 
 export async function grade(q: Question, answer: string, levels = ''): Promise<Grade> {
-  const r = await chatJSON<{ score: number; feedback: string; modelAnswer: string }>(
+  const r = await chatJSON<{ score: number; feedback: string; modelAnswer: string; followUp?: string }>(
     q.kind === 'scenario'
       ? `You mark a troubleshooting answer to a real-life incident scenario. Score 2 if they found the likely root
 cause (and ideally a sensible fix or next check), 1 if they are on the right track or only gave a generic step
 ("check the logs"), 0 if wrong or blank. Exact wording does not matter. "feedback": 1-2 short sentences on what
 they got and what clue they missed (point at the evidence). "modelAnswer": root cause + fix in max 2 sentences.
+"followUp": ONE short follow-up question an incident reviewer would ask next (e.g. how to prevent it, how to
+confirm the fix, what to monitor).
 The learner's current level per topic: ${levels || 'unknown'}.`
       : `You mark short free-text quiz answers. Score 0 (wrong or blank), 1 (partly right / missing a key point)
 or 2 (right - wording does not need to match, the idea does). "feedback": 1-2 short sentences saying what was
@@ -79,7 +94,23 @@ The learner's current level per topic: ${levels || 'unknown'}.`,
     JSON.stringify({ question: q.q, evidence: q.log, referenceAnswer: q.answer, learnerAnswer: answer }),
   )
   const score = (Math.max(0, Math.min(2, Math.round(Number(r.score) || 0))) as Score)
-  return { score, feedback: String(r.feedback ?? ''), modelAnswer: String(r.modelAnswer || q.answer) }
+  return {
+    score,
+    feedback: String(r.feedback ?? ''),
+    modelAnswer: String(r.modelAnswer || q.answer),
+    followUp: q.kind === 'scenario' && r.followUp ? String(r.followUp) : undefined,
+  }
+}
+
+/** Marks the answer to a scenario's follow-up question (practice only, not recorded). */
+export async function followUp(q: Question, followUp: string, answer: string): Promise<Grade> {
+  const r = await chatJSON<{ score: number; feedback: string; modelAnswer: string }>(
+    `You are running a friendly incident review. Mark the learner's answer to your follow-up question about the
+scenario: score 0-2, "feedback" 1-2 short sentences, "modelAnswer" a good answer in max 2 sentences.`,
+    JSON.stringify({ scenario: q.q, evidence: q.log, rootCause: q.answer, followUp, learnerAnswer: answer }),
+  )
+  const score = (Math.max(0, Math.min(2, Math.round(Number(r.score) || 0))) as Score)
+  return { score, feedback: String(r.feedback ?? ''), modelAnswer: String(r.modelAnswer ?? '') }
 }
 
 export async function generate(opts: {
@@ -106,7 +137,8 @@ These scenario rules override the one-sentence question rule below.
 {"role": job role this belongs to (e.g. "SRE", "Network Engineer", "Backend Developer", "Platform Engineer",
 "Solutions Architect", "QA Automation"), "q": the question (one sentence, answerable in 1-2 sentences),
 "answer": short simple model answer, "options": 4 multiple-choice options where options[0] is CORRECT and the
-other 3 are plausible but clearly wrong, "explain": 1-2 sentences on why, "automation": optional 1 sentence on how
+other 3 are plausible but clearly wrong, "whyWrong": 3 short sentences, one per wrong option (options[1..3]) saying
+why it is wrong, "explain": 1-2 sentences on why, "automation": optional 1 sentence on how
 this matters to a Playwright/test automation engineer, "confidence": 0-1 how sure you are the facts are correct}.
 Only use well-established facts. Do not repeat or rephrase any question in "avoid".
 Lean towards the concepts in "weakSpots" (questions the learner got wrong) without copying them.`,
@@ -123,6 +155,7 @@ Lean towards the concepts in "weakSpots" (questions the learner got wrong) witho
       answer: String(x.answer),
       options: x.options.map(String) as Question['options'],
       explain: String(x.explain ?? ''),
+      whyWrong: Array.isArray(x.whyWrong) && x.whyWrong.length === 3 ? x.whyWrong.map(String) : undefined,
       automation: x.automation ? String(x.automation) : undefined,
       source: 'ai' as const,
       ...(scenario ? { kind: 'scenario' as const, log: x.log ? String(x.log) : undefined } : {}),

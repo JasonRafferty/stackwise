@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrainCircuit, ChevronDown, ChevronRight, Flame, Play, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Question, type TopicId } from '../shared/types.ts'
 import { dueQuestions, pickQuestions, topicStats } from '../shared/srs.ts'
-import { analytics } from '../shared/analytics.ts'
+import { analytics, roleReadiness, weekly } from '../shared/analytics.ts'
 import { GUIDES } from '../shared/guides.ts'
 import { allQuestions, canUseAI, generateQuestions, updateSettings, useStore } from './store.ts'
 import { SEED } from '../shared/bank/index.ts'
@@ -118,6 +118,8 @@ function StatsPage({ go }: { go: (v: View) => void }) {
   const questions = useMemo(() => allQuestions(s), [s])
   const a = useMemo(() => analytics(questions, s.attempts), [questions, s.attempts])
   const levels = useMemo(() => topicLevels(questions, s.attempts), [questions, s.attempts])
+  const week = useMemo(() => weekly(questions, s.attempts, TOPICS.map((t) => t.id)), [questions, s.attempts])
+  const roles = useMemo(() => roleReadiness(questions, s.attempts), [questions, s.attempts])
   const pct = (x: number) => `${Math.round(x * 100)}%`
   const topics = [...a.topics].sort((x, y) => y.accuracy - x.accuracy)
   const strongest = topics.filter((t) => t.attempts >= 3 && t.accuracy > 0)[0]
@@ -180,6 +182,34 @@ function StatsPage({ go }: { go: (v: View) => void }) {
           )}
         </div>
       )}
+
+      <p className="label">This week</p>
+      <div className="card week" data-testid="weekly">
+        <p>
+          <b>{week.answered}</b> answered{week.answered > 0 && <> at <b>{pct(week.accuracy)}</b></>}
+          {week.change !== null && week.answered > 0 && (
+            <span className={week.change >= 0 ? 'up' : 'down'}>
+              {' '}
+              ({week.change >= 0 ? '+' : ''}
+              {week.change} pts vs last week)
+            </span>
+          )}
+        </p>
+        {week.best && (
+          <p>
+            Most improved: <b>{name(week.best.topic)}</b> <span className="up">+{week.best.change} pts</span>
+          </p>
+        )}
+        <button
+          className="mini"
+          onClick={() => {
+            const pool = questions.filter((q) => q.topic === week.next && !q.kind)
+            go({ name: 'quiz', title: `Practise ${name(week.next)}`, pool, questions: pickQuestions(atLevel(pool, s.settings.level, levels), s.attempts, s.settings.quizLength) })
+          }}
+        >
+          <TopicIcon topic={week.next} size={14} /> Try {name(week.next)} next
+        </button>
+      </div>
 
       <p className="label">Your level</p>
       <div className="card stats" data-testid="levels">
@@ -249,24 +279,22 @@ function StatsPage({ go }: { go: (v: View) => void }) {
         })}
       </div>
 
-      {a.roles.length > 0 && (
-        <>
-          <p className="label">By role</p>
-          <div className="card stats">
-            {a.roles.map((g) => (
-              <div className="stat-row no-ico" key={g.key}>
-                <span>{g.key}</span>
-                <em>
-                  {pct(g.accuracy)} · {g.attempts}
-                </em>
-                <span className="track">
-                  <span style={{ width: `${Math.max(4, g.accuracy * 100)}%` }} />
-                </span>
-              </div>
-            ))}
+      <p className="label">Role readiness</p>
+      <div className="card stats" data-testid="roles">
+        {roles.map((r) => (
+          <div className="stat-row no-ico level-row-stat" key={r.role}>
+            <span>{r.role}</span>
+            <em className="lvl">{pct(r.readiness)}</em>
+            <span className="track">
+              <span style={{ width: `${Math.max(2, r.readiness * 100)}%` }} />
+            </span>
+            <small className="muted">
+              {r.seen} of {r.questions} questions seen
+            </small>
           </div>
-        </>
-      )}
+        ))}
+      </div>
+      <p className="hint">How well you know each role's questions. Unseen questions count as 0, and questions you keep getting right count fully.</p>
 
       {a.mostMissed.length > 0 && (
         <>

@@ -6,6 +6,7 @@ import devops from './devops.ts'
 import infra from './infra.ts'
 import auto from './auto.ts'
 import scenarios from './scenarios.ts'
+import WHY from './why.ts'
 
 /**
  * Compact row: [difficulty, role, question, model answer, [correct, wrong, wrong, wrong], why, automation?, concept?]
@@ -26,6 +27,7 @@ const build = (topic: TopicId, rows: Row[]): Question[] =>
     automation: automation || undefined,
     concept: concept || undefined,
     source: 'seed',
+    whyWrong: WHY[`${topic}-${i + 1}`],
   }))
 
 export const SEED: Question[] = [
@@ -52,6 +54,7 @@ export const SCENARIOS: Question[] = scenarios.map(([topic, difficulty, role, q,
   automation: automation || undefined,
   concept: concept || undefined,
   source: 'seed' as const,
+  whyWrong: WHY[`scn-${i + 1}`],
 }))
 
 SEED.push(...SCENARIOS)

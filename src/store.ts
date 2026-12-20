@@ -163,6 +163,9 @@ export async function hideQuestion(id: string) {
 export const gradeAnswer = (questionId: string, answer: string) =>
   api<Grade>('/grade', { method: 'POST', body: JSON.stringify({ questionId, answer }) })
 
+export const gradeFollowUp = (questionId: string, followUp: string, answer: string) =>
+  api<Grade>('/followup', { method: 'POST', body: JSON.stringify({ questionId, followUp, answer }) })
+
 export async function generateQuestions(topic: string, difficulty: number, count = 5, kind?: 'scenario') {
   const { questions } = await api<{ questions: Question[] }>('/generate', {
     method: 'POST',

@@ -92,3 +92,71 @@ export function analytics(questions: Question[], attempts: Attempt[], now = Date
       .map(([id, n]) => ({ question: byId.get(id)!, misses: n })),
   }
 }
+
+export interface Weekly {
+  answered: number
+  accuracy: number
+  /** accuracy change vs the 7 days before, in points (null if no answers last week) */
+  change: number | null
+  /** topic that improved most (needs answers in both weeks) */
+  best?: { topic: TopicId; change: number }
+  /** topic to try next: least practised this week, ties broken by lowest accuracy */
+  next: TopicId
+}
+
+export function weekly(questions: Question[], attempts: Attempt[], topics: readonly TopicId[], now = Date.now()): Weekly {
+  const byId = new Map(questions.map((q) => [q.id, q]))
+  const thisWeek = attempts.filter((a) => a.ts > now - 7 * DAY)
+  const lastWeek = attempts.filter((a) => a.ts <= now - 7 * DAY && a.ts > now - 14 * DAY)
+  const acc = (xs: Attempt[]) => (xs.length ? xs.reduce((n, a) => n + a.score, 0) / (xs.length * 2) : 0)
+  const inTopic = (xs: Attempt[], t: TopicId) => xs.filter((a) => byId.get(a.questionId)?.topic === t)
+  let best: Weekly['best']
+  for (const t of topics) {
+    const a = inTopic(thisWeek, t)
+    const b = inTopic(lastWeek, t)
+    if (a.length >= 3 && b.length >= 3) {
+      const change = Math.round((acc(a) - acc(b)) * 100)
+      if (change > 0 && (!best || change > best.change)) best = { topic: t, change }
+    }
+  }
+  const next = [...topics].sort((x, y) => inTopic(thisWeek, x).length - inTopic(thisWeek, y).length || acc(inTopic(attempts, x)) - acc(inTopic(attempts, y)))[0]
+  return {
+    answered: thisWeek.length,
+    accuracy: acc(thisWeek),
+    change: lastWeek.length ? Math.round((acc(thisWeek) - acc(lastWeek)) * 100) : null,
+    best,
+    next,
+  }
+}
+
+export interface RoleReadiness {
+  role: string
+  /** 0..1: how well you know this role's questions (unseen counts as 0) */
+  readiness: number
+  questions: number
+  seen: number
+}
+
+/** Strength of a card: unseen 0, recently wrong 0.1, then up to 1 once it's in box 3+ */
+const STRENGTH = [0.1, 0.4, 0.6, 1, 1, 1]
+
+export function roleReadiness(questions: Question[], attempts: Attempt[], minQuestions = 12): RoleReadiness[] {
+  const states = cardStates(attempts)
+  const roles = new Map<string, Question[]>()
+  for (const q of questions) roles.set(q.role, [...(roles.get(q.role) ?? []), q])
+  return [...roles]
+    .filter(([, qs]) => qs.length >= minQuestions)
+    .map(([role, qs]) => {
+      const strengths = qs.map((q) => {
+        const st = states.get(q.id)
+        return st ? STRENGTH[Math.min(st.box, 5)] : 0
+      })
+      return {
+        role,
+        readiness: strengths.reduce((a, b) => a + b, 0) / qs.length,
+        questions: qs.length,
+        seen: qs.filter((q) => states.has(q.id)).length,
+      }
+    })
+    .sort((a, b) => b.readiness - a.readiness || b.questions - a.questions)
+}

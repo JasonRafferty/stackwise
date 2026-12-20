@@ -228,3 +228,22 @@ pre.log { margin: 10px 0 4px; padding: 12px 14px; border-radius: 14px; backgroun
 .improvement-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 .improvement-foot span { display: flex; gap: 6px; }
 .mini.danger { background: #fee2e2; color: #b91c1c; }
+
+/* Weekly + readiness */
+.week p { margin: 0 0 8px; font-weight: 600; }
+.week .up { color: #15803d; font-weight: 700; }
+.week .down { color: #b91c1c; font-weight: 700; }
+.stat-row.no-ico.level-row-stat small { grid-column: 1 / -1; }
+
+/* Result extras */
+.option .why { display: block; margin-top: 4px; font-size: .78rem; font-weight: 600; color: var(--muted); }
+.yours { margin: 10px 0; padding: 10px 12px; border-radius: 14px; background: var(--soft); }
+.yours h3, .followup h3 { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 4px; display: flex; align-items: center; gap: 5px; }
+.yours p { margin: 0; white-space: pre-wrap; }
+.followup { margin: 12px 0; padding: 12px; border-radius: 14px; border: 2px dashed var(--soft); }
+.followup p { margin: 0 0 8px; font-weight: 600; }
+.followup textarea { min-height: 80px; }
+.guide-link { display: flex; align-items: center; gap: 8px; width: 100%; margin: 10px 0 4px; padding: 10px 12px; border: 0; border-radius: 14px; background: var(--soft); font: inherit; font-weight: 700; text-align: left; cursor: pointer; color: var(--ink); }
+.slow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-weight: 600; color: var(--muted); }
+.levelup { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-radius: 18px; background: linear-gradient(135deg, #8b5cf6, #ec4899); color: #fff; font-weight: 800; box-shadow: 0 12px 30px rgba(0,0,0,.2); animation: pop .35s ease-out; width: max-content; max-width: calc(100vw - 32px); }
+@keyframes pop { from { transform: translateX(-50%) scale(.8); opacity: 0 } to { transform: translateX(-50%) scale(1); opacity: 1 } }

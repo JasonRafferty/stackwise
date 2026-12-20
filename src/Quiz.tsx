@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronsDown, ChevronsUp, PartyPopper, Siren, Sparkles, ThumbsDown, TrendingUp, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronsDown, ChevronsUp, Clock, Map as MapIcon, MessageCircleQuestion, PartyPopper, Siren, Sparkles, ThumbsDown, TrendingUp, X } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Grade, type Question, type Score } from '../shared/types.ts'
 import { pickQuestions } from '../shared/srs.ts'
-import { canUseAI, gradeAnswer, hideQuestion, recordAttempt, setActive, updateSettings, useStore } from './store.ts'
+import { allQuestions, canUseAI, gradeAnswer, gradeFollowUp, hideQuestion, recordAttempt, setActive, updateSettings, useStore } from './store.ts'
+import { topicLevels } from '../shared/levels.ts'
+import { GUIDES, type Guide } from '../shared/guides.ts'
 import { TopicIcon } from './icons.tsx'
 
 const shuffle = <T,>(a: T[]) => a.map((v) => [Math.random(), v] as const).sort((x, y) => x[0] - y[0]).map((x) => x[1])
@@ -17,11 +19,33 @@ export function Quiz(props: {
   back: () => void
   done: () => void
   learn: (q: Question) => void
+  guide: (g: Guide) => void
 }) {
   const s = useStore()
   const [i, setI] = useState(props.start?.i ?? 0)
   const [scores, setScores] = useState<Score[]>(props.start?.scores ?? [])
   const [questions, setQuestions] = useState(props.questions)
+  // Level-up moments: compare each topic's level before and after every answer
+  const levels = useMemo(() => topicLevels(allQuestions(s), s.attempts), [s])
+  const prevLevels = useRef(levels)
+  const [levelUp, setLevelUp] = useState('')
+  useEffect(() => {
+    for (const l of levels) {
+      const before = prevLevels.current.find((x) => x.topic === l.topic)
+      if (!before) continue
+      const topicName = TOPICS.find((t) => t.id === l.topic)!.name
+      if (l.mastered && !before.mastered) setLevelUp(`${topicName}: Senior passed. Topic mastered!`)
+      else if (l.level > before.level) setLevelUp(`${topicName}: you're now ${DIFFICULTIES[l.level]}`)
+    }
+    prevLevels.current = levels
+  }, [levels])
+  useEffect(() => {
+    if (!levelUp) return
+    navigator.vibrate?.([20, 60, 20, 60, 40])
+    const t = setTimeout(() => setLevelUp(''), 3500)
+    return () => clearTimeout(t)
+  }, [levelUp])
+
   /** Score of the current question once answered (before Next), so resuming never asks it twice */
   const [answered, setAnswered] = useState<Score | null>(null)
 
@@ -98,6 +122,7 @@ export function Quiz(props: {
         key={q.id + i}
         q={q}
         learn={() => props.learn(q)}
+        guide={props.guide}
         shiftLevel={shiftLevel}
         answered={setAnswered}
         next={(s) => {
@@ -107,14 +132,30 @@ export function Quiz(props: {
         }}
       />
       {toast && <div className="toast">{toast}</div>}
+      {levelUp && (
+        <div className="levelup" role="status" data-testid="levelup">
+          <PartyPopper size={22} /> {levelUp}
+        </div>
+      )}
     </>
   )
 }
 
-function Card({ q, next, learn, shiftLevel, answered }: { q: Question; next: (s: Score | null) => void; learn: () => void; shiftLevel: (dir: 1 | -1) => void; answered: (s: Score) => void }) {
+/** The guide that covers this question's concept, if there is one */
+const guideFor = (q: Question) => (q.concept ? GUIDES.find((g) => g.diagrams.includes(q.concept!) || g.concepts?.includes(q.concept!)) : undefined)
+
+function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; next: (s: Score | null) => void; learn: () => void; guide: (g: Guide) => void; shiftLevel: (dir: 1 | -1) => void; answered: (s: Score) => void }) {
   const s = useStore()
-  const textMode = canUseAI() && !s.settings.mcWhenOnline
-  const options = useMemo(() => shuffle(q.options.map((text, idx) => ({ text, correct: idx === 0 }))), [q])
+  const [forceMC, setForceMC] = useState(false)
+  const textMode = canUseAI() && !s.settings.mcWhenOnline && !forceMC
+  const options = useMemo(() => shuffle(q.options.map((text, idx) => ({ text, correct: idx === 0, why: idx ? q.whyWrong?.[idx - 1] : undefined }))), [q])
+  const related = guideFor(q)
+  const [slow, setSlow] = useState(false)
+  const cancelled = useRef(false)
+  const [fu, setFu] = useState('')
+  const [fuGrade, setFuGrade] = useState<Grade | null>(null)
+  const [fuBusy, setFuBusy] = useState(false)
+  const buzz = (score: Score) => navigator.vibrate?.(score === 2 ? 15 : [30, 50, 30])
   const topic = TOPICS.find((t) => t.id === q.topic)!
 
   const [answer, setAnswer] = useState('')
@@ -132,21 +173,49 @@ function Card({ q, next, learn, shiftLevel, answered }: { q: Question; next: (s:
     setGrade({ score, feedback: score ? '' : 'The right answer is highlighted in green.', modelAnswer: q.answer })
     recordAttempt({ questionId: q.id, score, mode: 'mc' })
     answered(score)
+    buzz(score)
   }
 
   const submit = async () => {
     if (!answer.trim()) return
     setBusy(true)
     setError('')
+    setSlow(false)
+    cancelled.current = false
+    const timer = setTimeout(() => setSlow(true), 10_000)
     try {
       const g = await gradeAnswer(q.id, answer.trim())
+      if (cancelled.current) return
       setGrade(g)
       recordAttempt({ questionId: q.id, score: g.score, mode: 'text', answer: answer.trim() })
       answered(g.score)
+      buzz(g.score)
     } catch (e) {
-      setError(`${(e as Error).message}. You can switch to multiple choice instead.`)
+      if (!cancelled.current) setError(`${(e as Error).message}. You can switch to multiple choice instead.`)
     } finally {
+      clearTimeout(timer)
+      setSlow(false)
       setBusy(false)
+    }
+  }
+
+  /** ChatGPT is slow: answer this one as multiple choice instead (the late mark is ignored) */
+  const useMC = () => {
+    cancelled.current = true
+    setBusy(false)
+    setSlow(false)
+    setForceMC(true)
+  }
+
+  const submitFollowUp = async () => {
+    if (!fu.trim() || !grade?.followUp) return
+    setFuBusy(true)
+    try {
+      setFuGrade(await gradeFollowUp(q.id, grade.followUp, fu.trim()))
+    } catch (e) {
+      setFuGrade({ score: 0, feedback: (e as Error).message, modelAnswer: '' })
+    } finally {
+      setFuBusy(false)
     }
   }
 
@@ -218,6 +287,14 @@ function Card({ q, next, learn, shiftLevel, answered }: { q: Question; next: (s:
             <button className="btn" onClick={submit} disabled={busy || !answer.trim()}>
               {busy ? <span className="spinner" /> : 'Check my answer'}
             </button>
+            {slow && (
+              <div className="slow" data-testid="slow">
+                <Clock size={16} /> ChatGPT is being slow.
+                <button className="mini" onClick={useMC}>
+                  Use multiple choice
+                </button>
+              </div>
+            )}
           </>
         )}
 
@@ -231,7 +308,14 @@ function Card({ q, next, learn, shiftLevel, answered }: { q: Question; next: (s:
                 onClick={() => pick(idx)}
               >
                 <span className="key">{'ABCD'[idx]}</span>
-                <span>{o.text}</span>
+                <span>
+                  {o.text}
+                  {grade && o.why && (
+                    <small className="why" data-testid="why-wrong">
+                      {o.why}
+                    </small>
+                  )}
+                </span>
               </button>
             ))}
           </div>
@@ -263,6 +347,12 @@ function Card({ q, next, learn, shiftLevel, answered }: { q: Question; next: (s:
             <b>{VERDICT[grade.score]}</b>
           </div>
           {grade.feedback && <p className="feedback">{grade.feedback}</p>}
+          {answer.trim() && textMode && (
+            <div className="yours" data-testid="your-answer">
+              <h3>Your answer</h3>
+              <p>{answer.trim()}</p>
+            </div>
+          )}
           <div className="model">
             <h3>Model answer</h3>
             <p>{grade.modelAnswer}</p>
@@ -277,6 +367,34 @@ function Card({ q, next, learn, shiftLevel, answered }: { q: Question; next: (s:
               <h3>Automation angle</h3>
               {q.automation}
             </div>
+          )}
+          {grade.followUp && (
+            <div className="followup" data-testid="followup">
+              <h3>
+                <MessageCircleQuestion size={15} /> Follow-up
+              </h3>
+              <p>{grade.followUp}</p>
+              {!fuGrade ? (
+                <>
+                  <textarea placeholder="Your answer (optional)" autoComplete="off" value={fu} onChange={(e) => setFu(e.target.value)} disabled={fuBusy} />
+                  <button className="btn ghost" disabled={fuBusy || !fu.trim()} onClick={submitFollowUp}>
+                    {fuBusy ? <span className="spinner" /> : 'Answer follow-up'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="feedback">
+                    <b>{VERDICT[fuGrade.score]}.</b> {fuGrade.feedback}
+                  </p>
+                  {fuGrade.modelAnswer && <p className="muted small">{fuGrade.modelAnswer}</p>}
+                </>
+              )}
+            </div>
+          )}
+          {related && (
+            <button className="guide-link" onClick={() => guide(related)} data-testid="guide-link">
+              <MapIcon size={16} /> Guide: {related.title}
+            </button>
           )}
           <div className="row">
             <button className="btn ghost" onClick={learn}>

@@ -1,4 +1,14 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { SEED } from '../shared/bank/index.ts'
+
+/** Click the right option for whatever question is showing */
+async function answerRight(page: Page) {
+  const text = (await page.getByTestId('question').textContent())!.trim()
+  const q = SEED.find((x) => x.q === text)!
+  await page.locator('.option').filter({ has: page.getByText(q.options[0], { exact: true }) }).click()
+  return q
+}
+
 
 test('home: quiz me, level picker, collapsible topics, no AI status line', async ({ page }) => {
   await page.goto('/')
@@ -34,17 +44,17 @@ test('learn more shows the hand-made diagram without AI', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Topics' }).click()
   await page.locator('.topic-list').getByRole('button', { name: /Networking & DNS/ }).click()
-  // answer until we hit a question that has a diagram concept, then open Learn more
+  // skip until a question with a hand-made diagram comes up, then open Learn more
   for (let i = 0; i < 10; i++) {
+    const text = (await page.getByTestId('question').textContent())!.trim()
+    const q = SEED.find((x) => x.q === text)!
     await page.getByRole('button', { name: "I don't know" }).click()
-    await page.getByRole('button', { name: /Learn more/ }).click()
-    const diagram = page.getByTestId('diagram')
-    if (await diagram.isVisible({ timeout: 4000 }).catch(() => false)) {
-      await expect(diagram.locator('svg')).toBeVisible()
-      await expect(page.getByTestId('explanation')).toContainText('Connect to the internet')
+    if (q.concept) {
+      await page.getByRole('button', { name: /Learn more/ }).click()
+      await expect(page.getByTestId('diagram').locator('svg')).toBeVisible()
+      await expect(page.getByTestId('explanation')).toContainText(q.explain.slice(0, 20))
       return
     }
-    await page.getByRole('button', { name: 'Back', exact: true }).click()
     await page.getByRole('button', { name: /Next/ }).click()
   }
   throw new Error('No question with a diagram found')
@@ -173,4 +183,54 @@ test('resuming after answering (before Next) skips to the next question instead 
   await page.getByTestId('resume').click()
   await expect(page.locator('.status')).toHaveText('Question 2 of 10')
   await expect.poll(async () => (await (await request.get('/api/attempts')).json()).attempts.length).toBe(before + 1)
+})
+
+test('wrong options explain why they are wrong after answering', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Quiz me/ }).click()
+  await expect(page.getByTestId('why-wrong')).toHaveCount(0)
+  await answerRight(page)
+  await expect(page.getByTestId('why-wrong')).toHaveCount(3)
+})
+
+test('a question with a concept links to its guide', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Topics' }).click()
+  await page.locator('.topic-list').getByRole('button', { name: /Networking & DNS/ }).click()
+  for (let i = 0; i < 10; i++) {
+    const q = await answerRight(page)
+    if (q.concept === 'dns-lookup') {
+      await page.getByTestId('guide-link').click()
+      await expect(page.getByRole('heading', { name: 'DNS explained' })).toBeVisible()
+      return
+    }
+    await page.getByRole('button', { name: /Next/ }).click()
+  }
+  throw new Error('no DNS question came up')
+})
+
+test('passing a level shows a level-up moment', async ({ page, request }) => {
+  // Last 10 Infrastructure Beginner answers: 3 wrong then 7 right = 70%. One more right answer pushes out a wrong one = 80%, a pass.
+  const { hidden } = await (await request.get('/api/questions')).json()
+  const beginner = SEED.filter((q) => q.topic === 'infra' && q.difficulty === 1 && !q.kind && !hidden.includes(q.id))
+  const now = Date.now()
+  await request.post('/api/attempts', {
+    data: { attempts: beginner.slice(0, 10).map((q, i) => ({ id: `lvl-${now}-${i}`, questionId: q.id, ts: now + i, score: i < 3 ? 0 : 2, mode: 'mc' })) },
+  })
+  await page.goto('/')
+  await page.getByRole('radio', { name: 'Beginner' }).click()
+  await page.getByRole('button', { name: 'Topics' }).click()
+  await page.locator('.topic-list').getByRole('button', { name: /Infrastructure/ }).click()
+  await answerRight(page)
+  await expect(page.getByTestId('levelup')).toContainText("Infrastructure: you're now Intermediate")
+})
+
+test('stats show this week and role readiness', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Quiz me/ }).click()
+  await answerRight(page)
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('tab', { name: 'Stats' }).click()
+  await expect(page.getByTestId('weekly')).toContainText(/answered/)
+  await expect(page.getByTestId('roles').locator('.stat-row').first()).toContainText('%')
 })

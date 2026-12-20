@@ -58,6 +58,14 @@ app.post('/api/grade', async (c) => {
   return c.json(await ai.grade(q, answer ?? '', levelsText()))
 })
 
+app.post('/api/followup', async (c) => {
+  needAI()
+  const { questionId, followUp, answer } = await c.req.json<{ questionId: string; followUp: string; answer: string }>()
+  const q = findQuestion(questionId)
+  if (!q) return c.json({ error: 'Unknown question' }, 404)
+  return c.json(await ai.followUp(q, followUp ?? '', answer ?? ''))
+})
+
 app.post('/api/generate', async (c) => {
   needAI()
   const { topic, difficulty, count = 5, kind } = await c.req.json<{ topic: TopicId; difficulty: Difficulty; count?: number; kind?: 'scenario' }>()
@@ -121,4 +129,5 @@ app.use('/*', serveStatic({ root: './dist' }))
 app.get('*', serveStatic({ path: './dist/index.html' }))
 
 const port = Number(process.env.PORT ?? 3700)
+void ai.warm()
 serve({ fetch: app.fetch, port }, () => console.log(`Stackwise on :${port} (AI ${ai.aiEnabled() ? 'on' : 'off'})`))
