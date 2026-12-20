@@ -97,6 +97,8 @@ export function Improvements({ back }: { back: () => void }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  /** Delete needs a second tap to confirm */
+  const [confirming, setConfirming] = useState<string | null>(null)
 
   const load = () =>
     listImprovements()
@@ -132,9 +134,15 @@ export function Improvements({ back }: { back: () => void }) {
           <button className="mini" disabled={busy} onClick={() => run(() => setImprovementStatus(x.id, x.status === 'done' ? 'open' : 'done'))}>
             {x.status === 'done' ? <><RotateCcw size={14} /> Reopen</> : <><Check size={14} /> Done</>}
           </button>
-          <button className="mini" disabled={busy} aria-label="Delete" onClick={() => run(() => deleteImprovement(x.id))}>
-            <Trash2 size={14} />
-          </button>
+          {confirming === x.id ? (
+            <button className="mini danger" disabled={busy} onClick={() => run(() => deleteImprovement(x.id))} onBlur={() => setConfirming(null)} autoFocus>
+              <Trash2 size={14} /> Tap to delete
+            </button>
+          ) : (
+            <button className="mini" disabled={busy} aria-label="Delete" onClick={() => setConfirming(x.id)}>
+              <Trash2 size={14} />
+            </button>
+          )}
         </span>
       </div>
     </div>

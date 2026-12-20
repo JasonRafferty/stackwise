@@ -147,6 +147,8 @@ test('improvements can be added and ticked off from settings', async ({ page }) 
   await item.getByRole('button', { name: 'Done' }).click()
   await expect(item).toHaveAttribute('data-status', 'done')
   await item.getByRole('button', { name: 'Delete' }).click()
+  await expect(item).toBeVisible()
+  await item.getByRole('button', { name: 'Tap to delete' }).click()
   await expect(item).toHaveCount(0)
 })
 

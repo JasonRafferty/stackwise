@@ -227,3 +227,4 @@ pre.log { margin: 10px 0 4px; padding: 12px 14px; border-radius: 14px; backgroun
 .improvement[data-status="done"] p { color: var(--muted); text-decoration: line-through; }
 .improvement-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 .improvement-foot span { display: flex; gap: 6px; }
+.mini.danger { background: #fee2e2; color: #b91c1c; }
