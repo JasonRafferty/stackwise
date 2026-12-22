@@ -28,7 +28,7 @@ export function SettingsScreen({ back, go }: { back: () => void; go: (v: View) =
           </button>
         ))}
       </div>
-      <p className="hint">Auto uses your own level in each topic (see Stats). You can also tap Too easy or Too hard on any question.</p>
+      <p className="hint">Auto uses your own level in each topic (see Stats). Too easy and Too hard on a question change the rest of that quiz only.</p>
 
       <p className="label">Answer style when online</p>
       <div className="seg" role="radiogroup" aria-label="Answer style">

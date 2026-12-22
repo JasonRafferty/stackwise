@@ -1,8 +1,8 @@
-import { useSyncExternalStore } from 'react'
+import { createContext, useContext, useRef, useSyncExternalStore } from 'react'
 import { SEED } from '../shared/bank/index.ts'
 import type { Attempt, Explanation, Grade, Question, Score } from '../shared/types.ts'
 
-const K = { questions: 'sw.questions', hidden: 'sw.hidden', attempts: 'sw.attempts', pending: 'sw.pending', settings: 'sw.settings', active: 'sw.active' }
+const K = { questions: 'sw.questions', hidden: 'sw.hidden', attempts: 'sw.attempts', pending: 'sw.pending', settings: 'sw.settings', active: 'sw.active', removals: 'sw.removals', sync: 'sw.sync', ai: 'sw.ai' }
 const load = <T,>(k: string, d: T): T => {
   try {
     const v = localStorage.getItem(k)
@@ -47,26 +47,37 @@ let state: State = {
   pending: load<string[]>(K.pending, []),
   settings: { mcWhenOnline: false, level: 0, quizLength: 10, ...load<Partial<Settings>>(K.settings, {}) },
   online: navigator.onLine,
-  aiReady: false,
+  // Start from last time's answer so the first question opens in the right style straight away
+  aiReady: load<boolean>(K.ai, false),
   active: load<ActiveQuiz | null>(K.active, null),
 }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>) => {
+  if ((Object.keys(patch) as (keyof State)[]).every((k) => Object.is(state[k], patch[k]))) return
   state = { ...state, ...patch }
   listeners.forEach((l) => l())
 }
-export const useStore = () =>
-  useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => state,
-  )
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
+
+/** False for screens kept in the background: they ignore changes until you come back to them */
+export const ScreenActive = createContext(true)
+export function useStore() {
+  const active = useContext(ScreenActive)
+  const last = useRef(state)
+  const s = useSyncExternalStore(subscribe, () => (active ? state : last.current))
+  last.current = s
+  return s
+}
 
 /** Seed bank (always bundled, works offline) + AI questions cached from the server, minus hidden ones. */
+let bank: { questions: Question[]; hidden: string[]; all: Question[] } | null = null
 export function allQuestions(s = state): Question[] {
+  if (bank?.questions === s.questions && bank.hidden === s.hidden) return bank.all
   const hidden = new Set(s.hidden)
   const map = new Map<string, Question>()
   for (const q of [...SEED, ...s.questions]) map.set(q.id, q)
-  return [...map.values()].filter((q) => !hidden.has(q.id))
+  bank = { questions: s.questions, hidden: s.hidden, all: [...map.values()].filter((q) => !hidden.has(q.id)) }
+  return bank.all
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -92,34 +103,83 @@ export function recordAttempt(a: Omit<Attempt, 'id' | 'ts'>) {
   void sync()
 }
 
+/** Removed (true) or put back (false) on this phone, not yet confirmed by the server */
+let removals = load<Record<string, boolean>>(K.removals, {})
+/** What this phone already has, so the server only sends what is new */
+let have = load<{ cursor: number; version?: string }>(K.sync, { cursor: 0 })
+
+interface SyncReply {
+  ai: boolean
+  attempts: Attempt[]
+  cursor: number
+  hidden: string[]
+  version: string
+  questions?: Question[]
+}
+
+async function syncOnce() {
+  const sentAnswers = new Set(state.pending)
+  const sentRemovals = { ...removals }
+  const ids = Object.keys(sentRemovals)
+  const r = await api<SyncReply>('/sync', {
+    method: 'POST',
+    body: JSON.stringify({
+      attempts: sentAnswers.size ? state.attempts.filter((a) => sentAnswers.has(a.id)) : [],
+      hide: ids.filter((id) => sentRemovals[id]),
+      unhide: ids.filter((id) => !sentRemovals[id]),
+      after: have.cursor,
+      version: have.version,
+    }),
+  })
+  const patch: Partial<State> = { online: true, aiReady: r.ai }
+  save(K.ai, r.ai)
+
+  if (sentAnswers.size) {
+    patch.pending = state.pending.filter((id) => !sentAnswers.has(id))
+    save(K.pending, patch.pending)
+  }
+  const known = new Set(state.attempts.map((a) => a.id))
+  const fresh = r.attempts.filter((a) => !known.has(a.id))
+  if (fresh.length) {
+    patch.attempts = [...state.attempts, ...fresh].sort((a, b) => a.ts - b.ts)
+    save(K.attempts, patch.attempts)
+  }
+
+  // Anything removed or put back while this was in flight still wins over the server's list
+  removals = Object.fromEntries(Object.entries(removals).filter(([id, v]) => sentRemovals[id] !== v))
+  save(K.removals, removals)
+  const hidden = new Set(r.hidden)
+  for (const [id, gone] of Object.entries(removals)) gone ? hidden.add(id) : hidden.delete(id)
+  if (hidden.size !== state.hidden.length || state.hidden.some((id) => !hidden.has(id))) {
+    patch.hidden = [...hidden]
+    save(K.hidden, patch.hidden)
+  }
+
+  if (r.questions) {
+    const all = new Map(state.questions.map((q) => [q.id, q]))
+    r.questions.forEach((q) => all.set(q.id, q))
+    patch.questions = [...all.values()]
+    save(K.questions, patch.questions)
+  }
+  have = { cursor: r.cursor, version: r.version }
+  save(K.sync, have)
+  set(patch)
+}
+
 let syncing = false
+let again = false
 export async function sync() {
-  if (syncing || !navigator.onLine) return
+  if (!navigator.onLine) return
+  if (syncing) {
+    again = true
+    return
+  }
   syncing = true
   try {
-    const health = await api<{ ai: boolean }>('/health')
-    set({ online: true, aiReady: health.ai })
-
-    if (state.pending.length) {
-      const ids = new Set(state.pending)
-      await api('/attempts', { method: 'POST', body: JSON.stringify({ attempts: state.attempts.filter((a) => ids.has(a.id)) }) })
-      const pending = state.pending.filter((id) => !ids.has(id))
-      save(K.pending, pending)
-      set({ pending })
-    }
-
-    const [{ attempts }, { questions, hidden }] = await Promise.all([
-      api<{ attempts: Attempt[] }>('/attempts'),
-      api<{ questions: Question[]; hidden: string[] }>('/questions'),
-    ])
-    const merged = new Map(state.attempts.map((a) => [a.id, a]))
-    attempts.forEach((a) => merged.set(a.id, a))
-    const all = [...merged.values()].sort((a, b) => a.ts - b.ts)
-    const aiQs = questions.filter((q) => q.source === 'ai')
-    save(K.attempts, all)
-    save(K.questions, aiQs)
-    save(K.hidden, hidden)
-    set({ attempts: all, questions: aiQs, hidden })
+    do {
+      again = false
+      await syncOnce()
+    } while (again)
   } catch {
     set({ online: navigator.onLine, aiReady: false })
   } finally {
@@ -153,11 +213,15 @@ export function updateSettings(patch: Partial<Settings>) {
   set({ settings })
 }
 
-export async function hideQuestion(id: string) {
-  const hidden = [...new Set([...state.hidden, id])]
+/** Remove a question, or put it back. Works offline: the server is told on the next sync. */
+export function setHidden(id: string, gone: boolean) {
+  removals = { ...removals, [id]: gone }
+  save(K.removals, removals)
+  const hidden = state.hidden.filter((x) => x !== id)
+  if (gone) hidden.push(id)
   save(K.hidden, hidden)
   set({ hidden })
-  await api(`/questions/${encodeURIComponent(id)}/hide`, { method: 'POST' }).catch(() => {})
+  void sync()
 }
 
 export const gradeAnswer = (questionId: string, answer: string) =>
@@ -196,4 +260,6 @@ export async function reviseExplanation(id: string, instruction: string, current
 }
 
 window.addEventListener('online', () => void sync())
+// Reopening the app from the background picks up anything new
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void sync())
 window.addEventListener('offline', () => set({ online: false }))

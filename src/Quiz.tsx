@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronsDown, ChevronsUp, Clock, Map as MapIcon, MessageCircleQuestion, PartyPopper, Siren, Sparkles, ThumbsDown, TrendingUp, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronsDown, ChevronsUp, ChevronRight, Clock, Map as MapIcon, MessageCircleQuestion, PartyPopper, RotateCcw, Siren, Sparkles, ThumbsDown, TrendingUp, X } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Grade, type Question, type Score } from '../shared/types.ts'
 import { pickQuestions } from '../shared/srs.ts'
-import { allQuestions, canUseAI, gradeAnswer, gradeFollowUp, hideQuestion, recordAttempt, setActive, updateSettings, useStore } from './store.ts'
+import { allQuestions, canUseAI, gradeAnswer, gradeFollowUp, recordAttempt, setActive, setHidden, updateSettings, useStore } from './store.ts'
 import { topicLevels } from '../shared/levels.ts'
 import { GUIDES, type Guide } from '../shared/guides.ts'
 import { TopicIcon } from './icons.tsx'
@@ -26,7 +26,8 @@ export function Quiz(props: {
   const [scores, setScores] = useState<Score[]>(props.start?.scores ?? [])
   const [questions, setQuestions] = useState(props.questions)
   // Level-up moments: compare each topic's level before and after every answer
-  const levels = useMemo(() => topicLevels(allQuestions(s), s.attempts), [s])
+  const bank = allQuestions(s)
+  const levels = useMemo(() => topicLevels(bank, s.attempts), [bank, s.attempts])
   const prevLevels = useRef(levels)
   const [levelUp, setLevelUp] = useState('')
   useEffect(() => {
@@ -60,24 +61,83 @@ export function Quiz(props: {
       scores: done ? [...scores, answered] : scores,
     })
   }, [i, scores, answered, questions, props.title, props.pool])
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<{ text: string; undo?: string } | null>(null)
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), toast.undo ? 5000 : 1800)
+    return () => clearTimeout(t)
+  }, [toast])
   const q = questions[i]
 
-  /** Too easy / too hard: save the new level and swap the rest of this quiz to it. */
+  // Every question starts at the top
+  const shown = useRef(i)
+  useLayoutEffect(() => {
+    if (shown.current === i) return
+    shown.current = i
+    const toTop = () => scrollTo({ top: 0, behavior: 'instant' })
+    toTop()
+    // Again on the next frames: tapping Next mid-scroll can leave the end of that scroll still running
+    let frame = requestAnimationFrame(() => {
+      toTop()
+      frame = requestAnimationFrame(toTop)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [i])
+
+  const next = (score: Score) => {
+    setAnswered(null)
+    setScores((x) => [...x, score])
+    setI((n) => n + 1)
+  }
+
+  const remove = (score: Score) => {
+    setHidden(q.id, true)
+    setToast({ text: "Removed. You won't see this question again.", undo: q.id })
+    next(score)
+  }
+
+  /** Same kind of quiz again: new questions at the levels you just played, or the same ones reshuffled */
+  const again = () => {
+    const played = new Set(questions.map((x) => x.difficulty))
+    const gone = new Set(s.hidden)
+    const pool = props.pool?.filter((x) => played.has(x.difficulty) && !gone.has(x.id))
+    setQuestions(pool ? pickQuestions(pool, s.attempts, questions.length) : shuffle(questions.filter((x) => !gone.has(x.id))))
+    setScores([])
+    setI(0)
+  }
+
+  const toastView = toast && (
+    <div className="toast" role="status">
+      {toast.text}
+      {toast.undo && (
+        <button
+          onClick={() => {
+            setHidden(toast.undo!, false)
+            setToast({ text: 'Question put back' })
+          }}
+        >
+          Undo
+        </button>
+      )}
+    </div>
+  )
+
+  /** Too easy / too hard: swap the rest of this quiz to another level. Your Level setting stays as it is. */
   const shiftLevel = (dir: 1 | -1) => {
     const next = Math.min(3, Math.max(1, q.difficulty + dir)) as Difficulty
-    updateSettings({ level: next })
-    if (props.pool) {
-      const used = new Set(questions.slice(0, i + 1).map((x) => x.id))
-      const remaining = questions.length - i - 1
-      const fresh = pickQuestions(props.pool.filter((x) => x.difficulty === next && !used.has(x.id)), s.attempts, remaining)
-      if (fresh.length) setQuestions([...questions.slice(0, i + 1), ...fresh])
-    }
-    setToast(`Level set to ${DIFFICULTIES[next]}`)
-    setTimeout(() => setToast(''), 1600)
+    const used = new Set([...s.hidden, ...questions.slice(0, i + 1).map((x) => x.id)])
+    const remaining = questions.length - i - 1
+    const fresh = pickQuestions(props.pool!.filter((x) => x.difficulty === next && !used.has(x.id)), s.attempts, remaining)
+    if (!fresh.length) return setToast({ text: `No more ${DIFFICULTIES[next]} questions here` })
+    // Not enough at that level? Keep some of the ones already lined up, so the quiz stays the same length
+    const ids = new Set(fresh.map((x) => x.id))
+    const rest = questions.slice(i + 1).filter((x) => !ids.has(x.id))
+    setQuestions([...questions.slice(0, i + 1), ...fresh, ...rest].slice(0, questions.length))
+    setToast({ text: `Rest of this quiz: ${DIFFICULTIES[next]}` })
   }
 
   if (!q) {
+    const missed = questions.filter((x, n) => scores[n] < 2 && !s.hidden.includes(x.id))
     const total = scores.reduce<number>((n, s) => n + s, 0)
     return (
       <>
@@ -92,12 +152,34 @@ export function Quiz(props: {
             {scores.filter((s) => s === 2).length} / {scores.length} right
           </h2>
           <p className="muted" style={{ marginTop: 6 }}>
-            Anything you missed will come back in your daily review.
+            {missed.length ? 'Anything you missed will come back in your daily review.' : 'Nothing missed. Nice work!'}
           </p>
         </div>
-        <button className="btn" onClick={props.done}>
+        {missed.length > 0 && (
+          <>
+            <p className="label">Worth another look · {missed.length}</p>
+            <div className="guide-list" data-testid="missed">
+              {missed.map((x) => (
+                <button key={x.id} className="guide-row" onClick={() => props.learn(x)}>
+                  <span className="topic-copy">
+                    <b>{x.q}</b>
+                    <small>{x.answer}</small>
+                  </span>
+                  <ChevronRight size={18} className="muted" />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {questions.length > 0 && (
+          <button className="btn" onClick={again}>
+            <RotateCcw size={18} strokeWidth={2.4} /> Go again
+          </button>
+        )}
+        <button className="btn ghost" onClick={props.done}>
           Back to home
         </button>
+        {toastView}
       </>
     )
   }
@@ -123,15 +205,12 @@ export function Quiz(props: {
         q={q}
         learn={() => props.learn(q)}
         guide={props.guide}
-        shiftLevel={shiftLevel}
+        shiftLevel={props.pool && i < questions.length - 1 ? shiftLevel : undefined}
         answered={setAnswered}
-        next={(s) => {
-          setAnswered(null)
-          if (s !== null) setScores((x) => [...x, s])
-          setI((n) => n + 1)
-        }}
+        next={next}
+        remove={remove}
       />
-      {toast && <div className="toast">{toast}</div>}
+      {toastView}
       {levelUp && (
         <div className="levelup" role="status" data-testid="levelup">
           <PartyPopper size={22} /> {levelUp}
@@ -144,10 +223,12 @@ export function Quiz(props: {
 /** The guide that covers this question's concept, if there is one */
 const guideFor = (q: Question) => (q.concept ? GUIDES.find((g) => g.diagrams.includes(q.concept!) || g.concepts?.includes(q.concept!)) : undefined)
 
-function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; next: (s: Score | null) => void; learn: () => void; guide: (g: Guide) => void; shiftLevel: (dir: 1 | -1) => void; answered: (s: Score) => void }) {
+function Card({ q, next, remove, learn, guide, shiftLevel, answered }: { q: Question; next: (s: Score) => void; remove: (s: Score) => void; learn: () => void; guide: (g: Guide) => void; shiftLevel?: (dir: 1 | -1) => void; answered: (s: Score) => void }) {
   const s = useStore()
-  const [forceMC, setForceMC] = useState(false)
-  const textMode = canUseAI() && !s.settings.mcWhenOnline && !forceMC
+  // The answer style is fixed per question, so a connection change never swaps it under your thumb
+  const ai = canUseAI()
+  const [mode, setMode] = useState<'text' | 'mc'>(ai && !s.settings.mcWhenOnline ? 'text' : 'mc')
+  const textMode = mode === 'text'
   const options = useMemo(() => shuffle(q.options.map((text, idx) => ({ text, correct: idx === 0, why: idx ? q.whyWrong?.[idx - 1] : undefined }))), [q])
   const related = guideFor(q)
   const [slow, setSlow] = useState(false)
@@ -163,8 +244,20 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
   const [grade, setGrade] = useState<Grade | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [toast, setToast] = useState('')
-  const touch = useRef<number | null>(null)
+  const touch = useRef<{ x: number; y: number } | null>(null)
+
+  // Lost the AI before typing anything: multiple choice still works
+  useEffect(() => {
+    if (!ai && textMode && !answer && !grade && !busy) setMode('mc')
+  }, [ai, textMode, answer, grade, busy])
+
+  // Bring the verdict into view if it landed off screen
+  const result = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = result.current
+    if (!grade || !el || el.getBoundingClientRect().bottom <= innerHeight) return
+    el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  }, [grade])
 
   const [unsure, setUnsure] = useState(false)
 
@@ -208,7 +301,7 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
     cancelled.current = true
     setBusy(false)
     setSlow(false)
-    setForceMC(true)
+    setMode('mc')
   }
 
   const submitFollowUp = async () => {
@@ -229,20 +322,22 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
     answered(0)
   }
 
-  const thumbsDown = async () => {
-    await hideQuestion(q.id)
-    setToast("Removed. You won't see this question again.")
-    setTimeout(() => next(grade?.score ?? null), 900)
-  }
-
   return (
     <div
       className="swipe-in"
       data-topic={q.topic}
-      onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+      onTouchStart={(e) => {
+        const skip = e.touches.length > 1 || (e.target as Element).closest('textarea')
+        touch.current = skip ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY }
+      }}
+      onTouchCancel={() => (touch.current = null)}
       onTouchEnd={(e) => {
-        if (grade && touch.current != null && touch.current - e.changedTouches[0].clientX > 70) next(grade.score)
+        const from = touch.current
         touch.current = null
+        if (!grade || !from) return
+        // Only a clearly sideways swipe counts, not a scroll that drifts
+        const left = from.x - e.changedTouches[0].clientX
+        if (left > 70 && left > Math.abs(from.y - e.changedTouches[0].clientY) * 2) next(grade.score)
       }}
     >
       <div className="card">
@@ -269,14 +364,16 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
           {q.q}
         </p>
         {q.log && <pre className="log" data-testid="log">{q.log}</pre>}
-        <div className="level-row">
-          <button className="mini" disabled={q.difficulty === 1} onClick={() => shiftLevel(-1)}>
-            <ChevronsDown size={15} strokeWidth={2.4} /> Too hard
-          </button>
-          <button className="mini" disabled={q.difficulty === 3} onClick={() => shiftLevel(1)}>
-            <ChevronsUp size={15} strokeWidth={2.4} /> Too easy
-          </button>
-        </div>
+        {shiftLevel && (
+          <div className="level-row">
+            <button className="mini" disabled={q.difficulty === 1} onClick={() => shiftLevel(-1)}>
+              <ChevronsDown size={15} strokeWidth={2.4} /> Too hard
+            </button>
+            <button className="mini" disabled={q.difficulty === 3} onClick={() => shiftLevel(1)}>
+              <ChevronsUp size={15} strokeWidth={2.4} /> Too easy
+            </button>
+          </div>
+        )}
 
         {textMode && !grade && (
           <>
@@ -337,8 +434,17 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
             <button className="btn ghost" onClick={dontKnow} disabled={busy}>
               I don't know
             </button>
-            {canUseAI() && (
-              <button className="btn ghost" onClick={() => updateSettings({ mcWhenOnline: !s.settings.mcWhenOnline })} disabled={busy}>
+            {(ai || textMode) && (
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  // Offline this is only for the question in front of you; online it becomes your setting
+                  if (ai) updateSettings({ mcWhenOnline: textMode })
+                  setMode(textMode ? 'mc' : 'text')
+                  setError('')
+                }}
+                disabled={busy}
+              >
                 {textMode ? 'Multiple choice' : 'Type answer'}
               </button>
             )}
@@ -352,7 +458,7 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
       </div>
 
       {grade && (
-        <div className="card" data-testid="result">
+        <div className="card result" ref={result} data-testid="result">
           <div className="verdict">
             <span className={`badge s${grade.score}`}>{ICON[grade.score]}</span>
             <b>{grade.score === 1 && picked !== null ? 'Right guess' : VERDICT[grade.score]}</b>
@@ -411,11 +517,11 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
             <button className="btn ghost" onClick={learn}>
               <BookOpen size={18} strokeWidth={2.4} /> Learn more
             </button>
-            <button className="btn ghost" style={{ flex: '0 0 64px' }} onClick={thumbsDown} aria-label="Bad question, remove it">
+            <button className="btn ghost" style={{ flex: '0 0 64px' }} onClick={() => remove(grade.score)} aria-label="Bad question, remove it">
               <ThumbsDown size={18} strokeWidth={2.4} />
             </button>
           </div>
-          <button className="btn" onClick={() => next(grade.score)}>
+          <button className="btn next" onClick={() => next(grade.score)}>
             Next <ArrowRight size={18} strokeWidth={2.6} />
           </button>
           <p className="muted small center" style={{ marginTop: 8 }}>
@@ -423,7 +529,6 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
           </p>
         </div>
       )}
-      {toast && <div className="toast">{toast}</div>}
     </div>
   )
 }

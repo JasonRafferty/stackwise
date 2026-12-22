@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Question, Score } from '../shared/types.ts'
 import type { Guide } from '../shared/guides.ts'
-import { sync } from './store.ts'
+import { ScreenActive, sync } from './store.ts'
 import { Quiz } from './Quiz.tsx'
 import { Learn } from './Learn.tsx'
 import { Home } from './Home.tsx'
@@ -21,43 +21,48 @@ export type View =
 export function App() {
   const [stack, setStack] = useState<View[]>([{ name: 'home' }])
 
+  // How many screens are open above home. Each history entry stores its own, so going back several at once
+  // (Back to home) closes the right number of screens.
+  const open = useRef(0)
   // Ignore taps while a Back is still in flight, so the screen stack never gets out of step with history
-  const nav = useRef({ backPending: false })
+  const backPending = useRef(false)
+  // Remember scroll per screen: new screens start at the top, going back restores where you were
+  const scrolls = useRef<number[]>([])
   const go = (v: View) => {
-    if (nav.current.backPending) return
-    history.pushState(null, '')
+    if (backPending.current) return
+    scrolls.current[open.current] = scrollY
+    open.current++
+    scrolls.current[open.current] = 0
+    history.pushState({ open: open.current }, '')
     setStack((s) => [...s, v])
   }
-  const back = () => {
-    if (nav.current.backPending) return
-    nav.current.backPending = true
-    history.back()
+  const goBack = (screens: number) => {
+    if (backPending.current || screens < 1) return
+    backPending.current = true
+    history.go(-screens)
   }
-  const home = () => {
-    const depth = stack.length - 1
-    if (depth > 0) history.go(-depth)
-  }
+  const back = () => goBack(1)
+  const home = () => goBack(open.current)
 
-  // Android back gesture / browser back pops a screen
+  // Android back gesture / browser back
   useEffect(() => {
-    const onPop = () => {
-      nav.current.backPending = false
-      setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
+    history.scrollRestoration = 'manual'
+    history.replaceState({ open: 0 }, '')
+    const onPop = (e: PopStateEvent) => {
+      backPending.current = false
+      open.current = Math.min(open.current, e.state?.open ?? 0)
+      const left = open.current + 1
+      setStack((s) => (s.length > left ? s.slice(0, left) : s))
     }
     addEventListener('popstate', onPop)
     return () => removeEventListener('popstate', onPop)
   }, [])
 
-  // Remember scroll per screen: new screens start at the top, going back restores where you were
-  const scrolls = useRef<number[]>([])
   const depth = stack.length
   useLayoutEffect(() => {
-    void sync()
-    scrollTo(0, scrolls.current[depth - 1] ?? 0)
-    return () => {
-      scrolls.current[depth - 1] = scrollY
-    }
+    scrollTo({ top: scrolls.current[depth - 1] ?? 0, behavior: 'instant' })
   }, [depth])
+  useEffect(() => void sync(), [depth])
 
   // Every screen in the stack stays mounted (hidden) so going back keeps quiz progress and scroll position
   return (
@@ -69,6 +74,7 @@ export function App() {
           hidden={i !== stack.length - 1}
           data-topic={v.name === 'learn' ? v.question.topic : v.name === 'guide' ? v.guide.topic : undefined}
         >
+          <ScreenActive.Provider value={i === stack.length - 1}>
           {v.name === 'home' && <Home go={go} />}
           {v.name === 'quiz' && (
             <Quiz title={v.title} questions={v.questions} pool={v.pool} start={v.start} back={back} done={home} learn={(q) => go({ name: 'learn', question: q })} guide={(g) => go({ name: 'guide', guide: g })} />
@@ -77,6 +83,7 @@ export function App() {
           {v.name === 'settings' && <SettingsScreen back={back} go={go} />}
           {v.name === 'improvements' && <Improvements back={back} />}
           {v.name === 'guide' && <GuideScreen guide={v.guide} back={back} go={go} />}
+          </ScreenActive.Provider>
         </div>
       ))}
     </>

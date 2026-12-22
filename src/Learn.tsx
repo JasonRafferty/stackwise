@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, RotateCcw } from 'lucide-react'
 import { DIAGRAMS } from '../shared/diagrams.ts'
 import type { Explanation, Question } from '../shared/types.ts'
 import { Mermaid } from './Mermaid.tsx'
@@ -9,7 +9,11 @@ import { cachedExplanation, canUseAI, fetchExplanation, reviseExplanation, useSt
 const SUGGESTIONS = ['Make it simpler', 'Give me a different analogy', 'Draw a different diagram', 'Add a real example', 'Shorter please']
 
 export function Learn({ question: q, back }: { question: Question; back: () => void }) {
-  useStore() // re-render on online/offline changes
+  const { online } = useStore()
+  const ai = canUseAI()
+  /** Question whose latest note is already loaded */
+  const loaded = useRef('')
+  const [attempt, setAttempt] = useState(0)
   const [expl, setExpl] = useState<Explanation | null>(() => cachedExplanation(q.id))
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -18,14 +22,17 @@ export function Learn({ question: q, back }: { question: Question; back: () => v
   const handmade = q.concept ? DIAGRAMS[q.concept] : undefined
 
   useEffect(() => {
-    if (!canUseAI()) return
+    // Runs again when the AI becomes available, so opening this early still loads it
+    if (!ai || loaded.current === q.id) return
+    loaded.current = q.id
     setLoading(!expl)
+    setError('')
     fetchExplanation(q.id)
       .then(setExpl)
       .catch((e) => !expl && setError((e as Error).message))
       .finally(() => setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q.id])
+  }, [q.id, ai, attempt])
 
   const revise = async (text: string) => {
     if (!text.trim() || !expl) return
@@ -90,7 +97,12 @@ export function Learn({ question: q, back }: { question: Question; back: () => v
           <div className="prose">
             <p>{q.explain}</p>
             {q.automation && <p><b>For automation:</b> {q.automation}</p>}
-            <p className="muted small">{error || 'Connect to the internet for a full explanation. Once opened, it is saved for offline use.'}</p>
+            <p className="muted small">{error || (online ? "ChatGPT isn't available right now, so there's no full explanation yet." : 'Connect to the internet for a full explanation. Once opened, it is saved for offline use.')}</p>
+            {error && ai && (
+              <button className="mini" onClick={() => ((loaded.current = ''), setAttempt((n) => n + 1))}>
+                <RotateCcw size={14} /> Try again
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -102,7 +114,7 @@ export function Learn({ question: q, back }: { question: Question; back: () => v
           </p>
           <div className="chips">
             {SUGGESTIONS.map((s) => (
-              <button key={s} className="chip" style={{ border: 0, cursor: 'pointer' }} disabled={revising} onClick={() => revise(s)}>
+              <button key={s} className="mini" disabled={revising} onClick={() => revise(s)}>
                 {s}
               </button>
             ))}

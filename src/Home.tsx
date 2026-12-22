@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { BrainCircuit, ChevronRight, Flame, Play, RefreshCw, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Question, type TopicId } from '../shared/types.ts'
 import { dueQuestions, pickQuestions, topicStats } from '../shared/srs.ts'
 import { analytics, roleReadiness, weekly } from '../shared/analytics.ts'
 import { GUIDES } from '../shared/guides.ts'
-import { allQuestions, canUseAI, generateQuestions, sync, updateSettings, useStore } from './store.ts'
+import { ScreenActive, allQuestions, canUseAI, generateQuestions, sync, updateSettings, useStore } from './store.ts'
 import { SEED } from '../shared/bank/index.ts'
 import { atLevel, topicLevels } from '../shared/levels.ts'
 import { TopicIcon } from './icons.tsx'
@@ -15,9 +15,24 @@ const PAGES = ['Quiz', 'Learn', 'Stats'] as const
 /** One-line names so topic tiles fit the Quiz page without scrolling */
 const SHORT: Record<TopicId, string> = { arch: 'Architecture', net: 'Networking', dev: 'Development', devops: 'DevOps', infra: 'Infrastructure', auto: 'Automation' }
 
+/** Re-render once a minute and when the app is reopened, so "due" counts and "today" stay right */
+function useMinute() {
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    const t = setInterval(tick, 60_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [])
+  return Math.floor(Date.now() / 60_000)
+}
+
 /** Three pages you swipe between (native scroll-snap, so it feels like a phone app). */
 export function Home({ go }: { go: (v: View) => void }) {
   const s = useStore()
+  const active = useContext(ScreenActive)
   const pager = useRef<HTMLDivElement>(null)
   const [page, setPage] = useState(() => Number(sessionStorage.getItem('sw.page') ?? 0))
 
@@ -29,7 +44,7 @@ export function Home({ go }: { go: (v: View) => void }) {
 
   const onScroll = () => {
     const el = pager.current
-    if (!el) return
+    if (!el?.clientWidth) return
     const p = Math.round(el.scrollLeft / el.clientWidth)
     if (p !== page) {
       setPage(p)
@@ -41,18 +56,21 @@ export function Home({ go }: { go: (v: View) => void }) {
     const el = pager.current
     const current = el?.children[page] as HTMLElement | undefined
     if (!el || !current) return
-    const fit = () => (el.style.height = `${current.offsetHeight}px`)
+    // Keep the last height while another screen is open, or your scroll position is lost on the way back
+    const fit = () => {
+      if (current.offsetHeight) el.style.height = `${current.offsetHeight}px`
+    }
     fit()
     const ro = new ResizeObserver(fit)
     ro.observe(current)
     return () => ro.disconnect()
   }, [page])
 
-  // The Quiz page fills exactly the screen below the tabs, so it never scrolls
+  // The Quiz page fills the screen below the tabs, so it only scrolls on very small phones
   useEffect(() => {
     const fit = () => {
       const el = pager.current
-      if (!el) return
+      if (!el?.clientWidth) return
       // leave room for the shell's bottom padding (safe area) so the document is exactly one screen
       const below = parseFloat(getComputedStyle(el.parentElement!).paddingBottom) || 0
       el.style.setProperty('--fit', `${window.innerHeight - el.getBoundingClientRect().top - window.scrollY - below}px`)
@@ -60,7 +78,7 @@ export function Home({ go }: { go: (v: View) => void }) {
     fit()
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
-  }, [])
+  }, [active, s.online])
 
   // Less bottom padding on the Quiz page so its tiles get the room
   useEffect(() => {
@@ -97,7 +115,7 @@ export function Home({ go }: { go: (v: View) => void }) {
       </div>
       <div className="pager" ref={pager} onScroll={onScroll}>
         <section className="page quiz-fit" aria-label="Quiz">
-          <QuizPage go={go} />
+          <QuizPage go={go} visible={active && page === 0} />
         </section>
         <section className="page" aria-label="Learn">
           <LearnPage go={go} />
@@ -166,9 +184,10 @@ function LearnPage({ go }: { go: (v: View) => void }) {
 function StatsPage({ go }: { go: (v: View) => void }) {
   const s = useStore()
   const questions = useMemo(() => allQuestions(s), [s])
-  const a = useMemo(() => analytics(questions, s.attempts), [questions, s.attempts])
+  const minute = useMinute()
+  const a = useMemo(() => analytics(questions, s.attempts), [questions, s.attempts, minute])
   const levels = useMemo(() => topicLevels(questions, s.attempts), [questions, s.attempts])
-  const week = useMemo(() => weekly(questions, s.attempts, TOPICS.map((t) => t.id)), [questions, s.attempts])
+  const week = useMemo(() => weekly(questions, s.attempts, TOPICS.map((t) => t.id)), [questions, s.attempts, minute])
   const roles = useMemo(() => roleReadiness(questions, s.attempts), [questions, s.attempts])
   const pct = (x: number) => `${Math.round(x * 100)}%`
   const topics = [...a.topics].sort((x, y) => y.accuracy - x.accuracy)
@@ -368,14 +387,15 @@ function StatsPage({ go }: { go: (v: View) => void }) {
   )
 }
 
-function QuizPage({ go }: { go: (v: View) => void }) {
+function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) {
   const s = useStore()
+  const minute = useMinute()
   const level = s.settings.level
   const everything = useMemo(() => allQuestions(s), [s])
   const questions = useMemo(() => everything.filter((q) => !q.kind), [everything])
   const scenarios = useMemo(() => everything.filter((q) => q.kind === 'scenario'), [everything])
   const levels = useMemo(() => topicLevels(everything, s.attempts), [everything, s.attempts])
-  const due = useMemo(() => dueQuestions(everything, s.attempts), [everything, s.attempts])
+  const due = useMemo(() => dueQuestions(everything, s.attempts), [everything, s.attempts, minute])
   const stats = useMemo(() => topicStats(questions, s.attempts, TOPICS.map((t) => t.id)), [questions, s.attempts])
   const [busyScn, setBusyScn] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -387,9 +407,24 @@ function QuizPage({ go }: { go: (v: View) => void }) {
   const resume = () => {
     const a = s.active!
     const byId = new Map([...SEED, ...s.questions].map((q) => [q.id, q]))
-    const ids = (xs?: string[]) => (xs ?? []).map((id) => byId.get(id)).filter((q): q is Question => !!q)
-    go({ name: 'quiz', title: a.title, questions: ids(a.questionIds), pool: a.poolIds ? ids(a.poolIds) : undefined, start: { i: a.i, scores: a.scores } })
+    const ids = (xs: string[]) => xs.map((id) => byId.get(id)).filter((q): q is Question => !!q)
+    // Scores line up with the answered questions, so skip both if a question no longer exists
+    const answered = a.questionIds.slice(0, a.i).map((id, n) => ({ id, score: a.scores[n] })).filter((x) => byId.has(x.id))
+    go({ name: 'quiz', title: a.title, questions: ids(a.questionIds), pool: a.poolIds && ids(a.poolIds), start: { i: answered.length, scores: answered.map((x) => x.score) } })
   }
+
+  // AI questions open straight away only if you waited here; otherwise they wait on their tile
+  const watching = useRef(visible)
+  useEffect(() => {
+    watching.current = visible
+  }, [visible])
+  type Kind = 'New scenarios' | 'New questions'
+  const [ready, setReady] = useState<Partial<Record<Kind, Question[]>>>({})
+  const open = (title: Kind, made: Question[]) => {
+    setReady((r) => ({ ...r, [title]: undefined }))
+    go({ name: 'quiz', title, questions: made })
+  }
+  const arrived = (title: Kind, made: Question[]) => (watching.current ? open(title, made) : setReady((r) => ({ ...r, [title]: made })))
 
   /** AI scenario aimed at a random topic, at your level for it */
   const newScenario = async () => {
@@ -399,7 +434,7 @@ function QuizPage({ go }: { go: (v: View) => void }) {
       const t = TOPICS[Math.floor(Math.random() * TOPICS.length)].id
       const made = await generateQuestions(t, level || levels.find((l) => l.topic === t)!.level, 3, 'scenario')
       if (!made.length) throw new Error('No scenarios came back, try again')
-      go({ name: 'quiz', title: 'New scenarios', questions: made })
+      arrived('New scenarios', made)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -414,7 +449,7 @@ function QuizPage({ go }: { go: (v: View) => void }) {
       const weakest = [...stats].sort((a, b) => (a.attempts ? a.accuracy : 0.5) - (b.attempts ? b.accuracy : 0.5))[0].topic as TopicId
       const made = await generateQuestions(weakest, level || levels.find((l) => l.topic === weakest)!.level, 5)
       if (!made.length) throw new Error('No questions came back, try again')
-      go({ name: 'quiz', title: 'New questions', questions: made })
+      arrived('New questions', made)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -466,11 +501,11 @@ function QuizPage({ go }: { go: (v: View) => void }) {
             <small>Real incidents to fix</small>
           </span>
         </button>
-        <button className="tile small" disabled={busyScn || !canUseAI()} onClick={newScenario}>
+        <button className="tile small" disabled={!ready['New scenarios'] && (busyScn || !canUseAI())} onClick={() => (ready['New scenarios'] ? open('New scenarios', ready['New scenarios']) : newScenario())}>
           <span className="ico">{busyScn ? <span className="spinner" /> : <Wand2 size={20} strokeWidth={2.2} />}</span>
           <span>
             <b>New scenarios</b>
-            <small>{canUseAI() ? 'AI, mixed topics' : 'Needs a connection'}</small>
+            <small>{ready['New scenarios'] ? 'Ready, tap to start' : busyScn ? 'Writing them…' : canUseAI() ? 'AI, mixed topics' : 'Needs a connection'}</small>
           </span>
         </button>
       </div>
@@ -485,11 +520,11 @@ function QuizPage({ go }: { go: (v: View) => void }) {
             <small>{due.length ? `${due.length} due` : 'All caught up'}</small>
           </span>
         </button>
-        <button className="tile small" disabled={busy || !canUseAI()} onClick={generate}>
+        <button className="tile small" disabled={!ready['New questions'] && (busy || !canUseAI())} onClick={() => (ready['New questions'] ? open('New questions', ready['New questions']) : generate())}>
           <span className="ico">{busy ? <span className="spinner" /> : <Sparkles size={20} strokeWidth={2.2} />}</span>
           <span>
             <b>New questions</b>
-            <small>{canUseAI() ? 'AI, aimed at weak spots' : 'Needs a connection'}</small>
+            <small>{ready['New questions'] ? 'Ready, tap to start' : busy ? 'Writing them…' : canUseAI() ? 'AI, aimed at weak spots' : 'Needs a connection'}</small>
           </span>
         </button>
       </div>
