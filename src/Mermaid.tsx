@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 
 let ready: Promise<typeof import('mermaid').default> | null = null
-const getMermaid = () =>
-  (ready ??= import('mermaid').then((m) => {
+/** Loaded the first time a diagram is shown, then kept for offline use */
+const getMermaid = () => {
+  ready ??= import('mermaid').then((m) => {
     m.default.initialize({
       startOnLoad: false,
       theme: 'base',
@@ -21,7 +22,11 @@ const getMermaid = () =>
       },
     })
     return m.default
-  }))
+  })
+  // Failed (e.g. offline)? Try again next time
+  ready.catch(() => (ready = null))
+  return ready
+}
 
 let n = 0
 export function Mermaid({ code }: { code: string }) {
@@ -44,6 +49,6 @@ export function Mermaid({ code }: { code: string }) {
       cancelled = true
     }
   }, [code])
-  if (error) return <p className="muted small">This diagram couldn't be drawn. Ask for a new diagram below.</p>
+  if (error) return <p className="muted small">This diagram couldn't be drawn.{navigator.onLine ? '' : ' Diagrams need a connection the first time, then they work offline.'}</p>
   return <div className="diagram" ref={ref} data-testid="diagram" />
 }

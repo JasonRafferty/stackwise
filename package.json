@@ -7,7 +7,7 @@
     "build": "vite build",
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "playwright test"
+    "test": "vite build && playwright test"
   },
   "keywords": [],
   "author": "",
@@ -23,6 +23,7 @@
     "react-markdown": "^10.1.0"
   },
   "devDependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
