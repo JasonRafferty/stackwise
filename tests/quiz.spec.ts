@@ -9,14 +9,22 @@ async function answerRight(page: Page) {
   return q
 }
 
+/** Topics live on their own page, opened from the Topics tile */
+async function openTopic(page: Page, name: RegExp) {
+  await page.getByRole('button', { name: /^Topics/ }).click()
+  await page.locator('.topic-grid').getByRole('button', { name }).click()
+}
 
-test('home: quiz me, level picker, topic tiles, no AI status line', async ({ page }) => {
+test('home: quiz me, level picker, topics page, no AI status line', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Stackwise' })).toBeVisible()
   await expect(page.getByText(/AI marking/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Quiz me/ })).toContainText('10 questions · At your level')
   await page.getByRole('radio', { name: 'Senior' }).click()
   await expect(page.getByRole('button', { name: /Quiz me/ })).toContainText('Senior')
+  await expect(page.locator('.topic-tile')).toHaveCount(0)
+  await page.getByRole('button', { name: /^Topics/ }).click()
+  await expect(page.getByRole('button', { name: /^Daily review/ })).toBeVisible()
   for (const t of ['System Architecture', 'Networking & DNS', 'DevOps & CI/CD', 'Software Automation'])
     await expect(page.getByRole('button', { name: new RegExp(t) })).toBeVisible()
 })
@@ -40,7 +48,7 @@ test('quiz me in multiple choice records progress and syncs to the server', asyn
 
 test('learn more shows the hand-made diagram without AI', async ({ page }) => {
   await page.goto('/')
-  await page.locator('.topic-grid').getByRole('button', { name: /Networking & DNS/ }).click()
+  await openTopic(page, /Networking & DNS/)
   // skip until a question with a hand-made diagram comes up, then open Learn more
   for (let i = 0; i < 10; i++) {
     const text = (await page.getByTestId('question').textContent())!.trim()
@@ -194,7 +202,7 @@ test('wrong options explain why they are wrong after answering', async ({ page }
 
 test('a question with a concept links to its guide', async ({ page }) => {
   await page.goto('/')
-  await page.locator('.topic-grid').getByRole('button', { name: /Networking & DNS/ }).click()
+  await openTopic(page, /Networking & DNS/)
   for (let i = 0; i < 10; i++) {
     const q = await answerRight(page)
     if (q.concept === 'dns-lookup') {
@@ -217,7 +225,7 @@ test('passing a level shows a level-up moment', async ({ page, request }) => {
   })
   await page.goto('/')
   await page.getByRole('radio', { name: 'Beginner' }).click()
-  await page.locator('.topic-grid').getByRole('button', { name: /Infrastructure/ }).click()
+  await openTopic(page, /Infrastructure/)
   await answerRight(page)
   await expect(page.getByTestId('levelup')).toContainText("Infrastructure: you're now Intermediate")
 })
@@ -244,7 +252,7 @@ test('multiple choice: the right answer is not given away by being the longest',
 
 test('a right answer marked as a guess counts as half', async ({ page, request }) => {
   await page.goto('/')
-  await page.locator('.topic-grid').getByRole('button', { name: /Software Automation/ }).click()
+  await openTopic(page, /Software Automation/)
   await page.getByTestId('unsure').click()
   await expect(page.getByTestId('unsure')).toHaveAttribute('aria-pressed', 'true')
   const q = await answerRight(page)
@@ -275,8 +283,6 @@ test('the quiz home page fits one screen with no scrolling, even with Resume sho
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.getByTestId('resume')).toBeVisible()
   await expect.poll(fits).toBe(true)
-  // every topic tile's name is fully visible
-  for (const tile of await page.locator('.topic-tile b').all()) expect((await tile.boundingBox())!.height).toBeGreaterThan(12)
 })
 
 test('service worker and page are never cached, so deploys reach the phone', async ({ request }) => {

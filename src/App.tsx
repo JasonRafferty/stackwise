@@ -5,6 +5,7 @@ import { ScreenActive, sync } from './store.ts'
 import { Quiz } from './Quiz.tsx'
 import { Learn } from './Learn.tsx'
 import { Home } from './Home.tsx'
+import { TopicsScreen } from './Topics.tsx'
 import { GuideScreen } from './Guide.tsx'
 import { Improvements, SettingsScreen } from './Settings.tsx'
 
@@ -13,6 +14,7 @@ export type View =
   /** pool = every question this quiz may draw from (any level), so "too easy/hard" can swap in others */
   | { name: 'quiz'; title: string; questions: Question[]; pool?: Question[]; start?: { i: number; scores: Score[] } }
   | { name: 'improvements' }
+  | { name: 'topics' }
   | { name: 'learn'; question: Question }
   | { name: 'settings' }
   | { name: 'guide'; guide: Guide }
@@ -79,6 +81,7 @@ export function App() {
           {v.name === 'quiz' && (
             <Quiz title={v.title} questions={v.questions} pool={v.pool} start={v.start} back={back} done={home} learn={(q) => go({ name: 'learn', question: q })} guide={(g) => go({ name: 'guide', guide: g })} />
           )}
+          {v.name === 'topics' && <TopicsScreen back={back} go={go} />}
           {v.name === 'learn' && <Learn question={v.question} back={back} />}
           {v.name === 'settings' && <SettingsScreen back={back} go={go} />}
           {v.name === 'improvements' && <Improvements back={back} />}

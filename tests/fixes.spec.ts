@@ -238,6 +238,7 @@ test.describe('without the service worker', () => {
   test('tiny phone: topic tiles are never squashed', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 })
     await page.goto('/')
+    await page.getByRole('button', { name: /^Topics/ }).click()
     const tile = page.locator('.topic-tile').last()
     expect(await tile.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0)
     await tile.scrollIntoViewIfNeeded()

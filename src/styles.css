@@ -262,42 +262,32 @@ pre.log { margin: 10px 0 4px; padding: 12px 14px; border-radius: 14px; backgroun
 .btn.next { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 5; }
 .result:has(textarea:focus) .btn.next { position: static; }
 
-/* Quiz home fits one screen; on very small phones it scrolls instead of squashing the tiles */
-.quiz-fit { display: flex; flex-direction: column; gap: 10px; min-height: var(--fit, auto); padding-bottom: 0; }
-.quiz-fit > * { margin: 0 !important; flex: none; }
-.quiz-fit .resume { padding: 10px 14px; }
-.tile.hero.compact { min-height: 0; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; padding: 14px 16px; }
-.tile.hero.compact b { font-size: 1.3rem; }
-.quiz-fit .actions { gap: 10px; }
-.quiz-fit .actions .tile.small { padding: 10px 12px; gap: 10px; }
-.quiz-fit .actions .ico { width: 36px; height: 36px; border-radius: 11px; }
-.quiz-fit .actions b, .quiz-fit .actions small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.quiz-fit .actions .tile.small > span:last-child { min-width: 0; }
-.quiz-fit .topics-label { margin-top: 4px !important; }
-.topic-grid { flex: 1 0 auto !important; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(min-content, 1fr); gap: 10px; }
-.topic-tile { min-height: 0; padding: 10px 12px 12px; gap: 4px; border-radius: 20px; justify-content: space-between; }
-.topic-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.topic-head small { margin: 0 !important; white-space: nowrap; }
-.topic-tile .ico { width: 32px; height: 32px; border-radius: 10px; }
-.topic-tile .ico svg { width: 17px; height: 17px; }
-.topic-tile b { font-size: .84rem; line-height: 1.15; }
-.topic-tile small { font-size: .72rem; }
-.topic-tile .track { flex: none; height: 5px; margin-top: 2px; }
-body.quiz-home .shell { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
-.quiz-fit { gap: 8px; }
-.tile.hero.compact { padding: 10px 14px; }
-.tile.hero.compact .ico { width: 40px; height: 40px; }
-.quiz-fit .actions { gap: 8px; }
-.quiz-fit .actions .tile.small { padding: 8px 10px; }
-.quiz-fit .topic-grid { gap: 8px; }
-.quiz-fit .topics-label { margin-top: 2px !important; margin-bottom: -2px !important; }
-.quiz-fit .resume { padding: 9px 14px; border-radius: 16px; }
-.quiz-fit .resume > span { flex-direction: row; align-items: baseline; gap: 8px; min-width: 0; }
-.quiz-fit .resume b, .quiz-fit .resume small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.quiz-fit .resume small { flex: none; opacity: .7; }
-.topic-tile b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.topic-tile { padding: 8px 10px 10px; gap: 3px; }
-.topic-tile b { flex: none; }
-.topic-tile .ico { width: 26px; height: 26px; border-radius: 8px; }
-.topic-tile .ico svg { width: 15px; height: 15px; }
-@media (max-width: 385px) { .topic-tile b { font-size: .76rem; } }
+/* Quiz home: a few big tiles that share out the screen evenly */
+.quiz-fit { display: flex; flex-direction: column; gap: 14px; min-height: var(--fit, auto); padding-bottom: 0; }
+.quiz-fit > * { flex: none; margin: 0 !important; }
+.quiz-fit > .tile.hero { flex: 1 0 auto; min-height: 128px; }
+.quiz-fit > .actions { flex: 1 0 auto; gap: 14px; }
+.quiz-fit .tile.small { flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: 124px; padding: 16px; }
+.quiz-fit .tile.small b { font-size: 1.15rem; }
+.quiz-fit .tile.small small { font-size: .84rem; }
+.quiz-fit .tile .ico { width: 52px; height: 52px; border-radius: 16px; }
+.quiz-fit .tile .ico svg { width: 26px; height: 26px; }
+body.quiz-home .shell { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+/* Shorter phones: same layout, tighter tiles, so it still fits with Resume showing */
+@media (max-height: 720px) {
+  .quiz-fit, .quiz-fit > .actions { gap: 10px; }
+  .quiz-fit > .tile.hero, .quiz-fit .tile.small { min-height: 104px; gap: 6px; padding: 12px 14px; }
+  .quiz-fit .tile .ico { width: 38px; height: 38px; border-radius: 12px; }
+  .quiz-fit .tile .ico svg { width: 20px; height: 20px; }
+  .quiz-fit .tile.hero b { font-size: 1.3rem; }
+  .quiz-fit .tile.small b { font-size: 1.02rem; }
+  .quiz-fit .tile small { margin-top: 0; }
+  .quiz-fit .resume { min-height: 44px; padding: 8px 14px; }
+  .quiz-fit .resume > span { flex-direction: row; align-items: baseline; gap: 8px; }
+}
+
+/* Topics page */
+.review-row { margin-bottom: 14px; }
+.review-row:disabled { opacity: .6; cursor: default; }
+.topic-grid { flex: 1; grid-auto-rows: 1fr; gap: 14px; }
+.topic-tile { min-height: 158px; }

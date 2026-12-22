@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { BrainCircuit, ChevronRight, Flame, Play, RefreshCw, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
+import { ChevronRight, Flame, LayoutGrid, Play, RefreshCw, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Question, type TopicId } from '../shared/types.ts'
-import { dueQuestions, pickQuestions, topicStats } from '../shared/srs.ts'
+import { pickQuestions, topicStats } from '../shared/srs.ts'
 import { analytics, roleReadiness, weekly } from '../shared/analytics.ts'
 import { GUIDES } from '../shared/guides.ts'
 import { ScreenActive, allQuestions, canUseAI, generateQuestions, sync, updateSettings, useStore } from './store.ts'
@@ -12,11 +12,8 @@ import type { View } from './App.tsx'
 
 const PAGES = ['Quiz', 'Learn', 'Stats'] as const
 
-/** One-line names so topic tiles fit the Quiz page without scrolling */
-const SHORT: Record<TopicId, string> = { arch: 'Architecture', net: 'Networking', dev: 'Development', devops: 'DevOps', infra: 'Infrastructure', auto: 'Automation' }
-
 /** Re-render once a minute and when the app is reopened, so "due" counts and "today" stay right */
-function useMinute() {
+export function useMinute() {
   const [, tick] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     const t = setInterval(tick, 60_000)
@@ -389,13 +386,11 @@ function StatsPage({ go }: { go: (v: View) => void }) {
 
 function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) {
   const s = useStore()
-  const minute = useMinute()
   const level = s.settings.level
   const everything = useMemo(() => allQuestions(s), [s])
   const questions = useMemo(() => everything.filter((q) => !q.kind), [everything])
   const scenarios = useMemo(() => everything.filter((q) => q.kind === 'scenario'), [everything])
   const levels = useMemo(() => topicLevels(everything, s.attempts), [everything, s.attempts])
-  const due = useMemo(() => dueQuestions(everything, s.attempts), [everything, s.attempts, minute])
   const stats = useMemo(() => topicStats(questions, s.attempts, TOPICS.map((t) => t.id)), [questions, s.attempts])
   const [busyScn, setBusyScn] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -459,7 +454,6 @@ function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) 
 
   return (
     <>
-
       {s.active && (
         <button className="resume" onClick={resume} data-testid="resume">
           <RotateCcw size={18} strokeWidth={2.4} />
@@ -511,20 +505,20 @@ function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) 
       </div>
 
       <div className="grid actions">
-        <button className="tile small" disabled={!due.length} onClick={() => go({ name: 'quiz', title: 'Daily review', questions: due.slice(0, 20) })}>
+        <button className="tile small" onClick={() => go({ name: 'topics' })}>
           <span className="ico">
-            <BrainCircuit size={20} strokeWidth={2.2} />
+            <LayoutGrid size={22} strokeWidth={2.2} />
           </span>
           <span>
-            <b>Daily review</b>
-            <small>{due.length ? `${due.length} due` : 'All caught up'}</small>
+            <b>Topics</b>
+            <small>Pick what to practise</small>
           </span>
         </button>
         <button className="tile small" disabled={!ready['New questions'] && (busy || !canUseAI())} onClick={() => (ready['New questions'] ? open('New questions', ready['New questions']) : generate())}>
           <span className="ico">{busy ? <span className="spinner" /> : <Sparkles size={20} strokeWidth={2.2} />}</span>
           <span>
             <b>New questions</b>
-            <small>{ready['New questions'] ? 'Ready, tap to start' : busy ? 'Writing them…' : canUseAI() ? 'AI, aimed at weak spots' : 'Needs a connection'}</small>
+            <small>{ready['New questions'] ? 'Ready, tap to start' : busy ? 'Writing them…' : canUseAI() ? 'For your weak spots' : 'Needs a connection'}</small>
           </span>
         </button>
       </div>
@@ -533,30 +527,6 @@ function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) 
           {error}
         </p>
       )}
-
-      <p className="label topics-label">Topics</p>
-      <div className="topic-grid">
-        {TOPICS.map((t) => {
-          const st = stats.find((x) => x.topic === t.id)!
-          return (
-            <button key={t.id} className="tile grad topic-tile" data-topic={t.id} aria-label={t.name} onClick={() => quiz(t.name, questions.filter((q) => q.topic === t.id))}>
-              <span className="topic-head">
-                <span className="ico">
-                  <TopicIcon topic={t.id} />
-                </span>
-                <small>
-                  {st.seen}/{st.total}
-                </small>
-              </span>
-              <b>{SHORT[t.id]}</b>
-              <span className="track">
-                <span style={{ width: `${st.total ? (st.seen / st.total) * 100 : 0}%` }} />
-              </span>
-            </button>
-          )
-        })}
-      </div>
-
     </>
   )
 }
