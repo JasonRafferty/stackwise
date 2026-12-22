@@ -57,15 +57,17 @@ test('learn more shows the hand-made diagram without AI', async ({ page }) => {
   throw new Error('No question with a diagram found')
 })
 
-test('too easy moves the rest of the quiz up a level and saves it', async ({ page }) => {
+test('too easy moves the rest of the quiz up a level and leaves the Level setting alone', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /Quiz me/ }).click()
   await expect(page.locator('.chip').nth(1)).toHaveText('Beginner')
   await page.getByRole('button', { name: 'Too easy' }).click()
-  await expect(page.getByText('Level set to Intermediate')).toBeVisible()
+  await expect(page.getByText('Rest of this quiz: Intermediate')).toBeVisible()
   await page.locator('.option').first().click()
   await page.getByRole('button', { name: /Next/ }).click()
   await expect(page.locator('.chip').nth(1)).toHaveText('Intermediate')
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true')
 })
 
 test('settings screen opens from the gear and changes quiz length', async ({ page }) => {
