@@ -278,6 +278,13 @@ test('the quiz home page fits one screen with no scrolling, even with Resume sho
 })
 
 test('service worker and page are never cached, so deploys reach the phone', async ({ request }) => {
-  for (const path of ['/', '/sw.js', '/registerSW.js', '/manifest.webmanifest'])
+  for (const path of ['/', '/sw.js', '/service-worker.js', '/manifest.webmanifest', '/api/update'])
     expect((await request.get(path)).headers()['cache-control'], path).toContain('no-store')
+})
+
+test('the /api/update page installs the new version and returns to the app', async ({ page }) => {
+  await page.goto('/api/update')
+  await page.waitForURL((u) => u.pathname === '/')
+  await expect(page.getByRole('heading', { name: 'Stackwise' })).toBeVisible()
+  expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL)).toContain('/service-worker.js')
 })

@@ -7,6 +7,9 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // New name + inline registration: Cloudflare held an old /sw.js, which kept phones on an old version
+      filename: 'service-worker.js',
+      injectRegister: 'inline',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Stackwise',
