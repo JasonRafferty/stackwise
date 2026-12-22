@@ -38,10 +38,24 @@ export function hide(id: string) {
   db.prepare('INSERT OR IGNORE INTO hidden (question_id, ts) VALUES (?, ?)').run(id, Date.now())
 }
 
-export function attempts(): Attempt[] {
+export function unhide(id: string) {
+  db.prepare('DELETE FROM hidden WHERE question_id = ?').run(id)
+}
+
+/** Changes whenever AI questions are added, so phones only download them when there is something new */
+export function questionsVersion(): string {
+  const r = db.prepare('SELECT COUNT(*) AS n, MAX(created) AS last FROM ai_questions').get()!
+  return `${r.n}-${r.last ?? 0}`
+}
+
+/** Position of the newest saved answer. Answers are never deleted, so this only goes up. */
+export const attemptsCursor = () => Number(db.prepare('SELECT MAX(rowid) AS c FROM attempts').get()!.c ?? 0)
+
+/** All answers, or only those saved after a cursor */
+export function attempts(after = 0): Attempt[] {
   return db
-    .prepare('SELECT id, question_id, ts, score, mode, answer FROM attempts ORDER BY ts')
-    .all()
+    .prepare('SELECT id, question_id, ts, score, mode, answer FROM attempts WHERE rowid > ? ORDER BY ts')
+    .all(after)
     .map((r) => ({
       id: String(r.id),
       questionId: String(r.question_id),

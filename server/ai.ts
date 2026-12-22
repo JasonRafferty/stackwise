@@ -11,11 +11,17 @@ import { join } from 'node:path'
 export const aiEnabled = () => process.env.AI_DISABLED !== '1'
 export const warm = () => aiEnabled() && codex.warm()
 
-/** Is Codex signed in to ChatGPT? Cached for a minute so the health check stays fast. */
+/** Is Codex signed in to ChatGPT? Checked at most once a minute; after the first time the last result is returned straight away while it re-checks. */
 let loginCache = { at: 0, ok: false }
+let checking: Promise<boolean> | null = null
 export async function aiReady(): Promise<boolean> {
   if (!aiEnabled()) return false
   if (Date.now() - loginCache.at < 60_000) return loginCache.ok
+  checking ??= checkLogin().finally(() => (checking = null))
+  return loginCache.at ? loginCache.ok : checking
+}
+
+async function checkLogin(): Promise<boolean> {
   const ok = await new Promise<boolean>((resolve) => {
     const p = spawn(process.env.CODEX_BIN || 'codex', ['login', 'status'], { stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''

@@ -40,6 +40,26 @@ app.post('/api/attempts', async (c) => {
   return c.json({ ok: true })
 })
 
+/** One round trip for everything the app needs: takes unsent answers and removals, returns only what is new */
+app.post('/api/sync', async (c) => {
+  const b = await c.req.json<{ attempts?: Attempt[]; hide?: string[]; unhide?: string[]; after?: number; version?: string }>()
+  db.addAttempts(b.attempts ?? [])
+  b.hide?.forEach(db.hide)
+  b.unhide?.forEach(db.unhide)
+  const cursor = db.attemptsCursor()
+  const after = b.after ?? 0
+  const version = db.questionsVersion()
+  return c.json({
+    ai: await ai.aiReady(),
+    // A cursor past the end means the database was restored from a backup: send everything again
+    attempts: db.attempts(after > cursor ? 0 : after),
+    cursor,
+    hidden: db.hiddenIds(),
+    version,
+    questions: version === b.version ? undefined : db.aiQuestions(),
+  })
+})
+
 /** "Networking & DNS: Intermediate, ..." so the AI pitches answers at your level */
 const levelsText = () =>
   topicLevels(allQuestions(), db.attempts())

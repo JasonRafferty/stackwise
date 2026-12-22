@@ -12,7 +12,10 @@ export interface CardState {
 }
 
 /** Replays attempts in time order to get each question's spaced-repetition state. */
+const cache = new WeakMap<Attempt[], Map<string, CardState>>()
 export function cardStates(attempts: Attempt[]): Map<string, CardState> {
+  const done = cache.get(attempts)
+  if (done) return done
   const map = new Map<string, CardState>()
   for (const a of [...attempts].sort((x, y) => x.ts - y.ts)) {
     const s = map.get(a.questionId) ?? { box: 0, last: 0, due: 0, seen: 0 }
@@ -25,6 +28,7 @@ export function cardStates(attempts: Attempt[]): Map<string, CardState> {
     s.due = a.ts + (s.box === 0 ? 10 * 60_000 : INTERVALS[s.box] * DAY)
     map.set(a.questionId, s)
   }
+  cache.set(attempts, map)
   return map
 }
 

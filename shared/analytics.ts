@@ -2,7 +2,11 @@ import { cardStates } from './srs.ts'
 import type { Attempt, Difficulty, Question, TopicId } from './types.ts'
 
 const DAY = 86_400_000
-const dayKey = (ts: number) => new Date(ts).toLocaleDateString('en-CA') // YYYY-MM-DD local
+/** YYYY-MM-DD, local time (built by hand: toLocaleDateString is slow over thousands of answers) */
+const dayKey = (ts: number) => {
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 export interface Group {
   key: string
@@ -42,7 +46,9 @@ export function analytics(questions: Question[], attempts: Attempt[], now = Date
   const known = attempts.filter((a) => byId.has(a.questionId))
 
   // Streaks: consecutive days with at least one answer
-  const days = new Set(known.map((a) => dayKey(a.ts)))
+  const perDay = new Map<string, number>()
+  for (const a of known) perDay.set(dayKey(a.ts), (perDay.get(dayKey(a.ts)) ?? 0) + 1)
+  const days = new Set(perDay.keys())
   // Today counts if answered; otherwise the streak is still alive from yesterday
   let streak = 0
   let t = days.has(dayKey(now)) ? now : now - DAY
@@ -66,7 +72,7 @@ export function analytics(questions: Question[], attempts: Attempt[], now = Date
     return {
       day,
       label: new Date(t).toLocaleDateString('en-GB', { weekday: 'narrow' }),
-      count: known.filter((a) => dayKey(a.ts) === day).length,
+      count: perDay.get(day) ?? 0,
     }
   })
 
