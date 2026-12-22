@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BrainCircuit, ChevronRight, Flame, Play, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
+import { BrainCircuit, ChevronRight, Flame, Play, RefreshCw, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Question, type TopicId } from '../shared/types.ts'
 import { dueQuestions, pickQuestions, topicStats } from '../shared/srs.ts'
 import { analytics, roleReadiness, weekly } from '../shared/analytics.ts'
 import { GUIDES } from '../shared/guides.ts'
-import { allQuestions, canUseAI, generateQuestions, updateSettings, useStore } from './store.ts'
+import { allQuestions, canUseAI, generateQuestions, sync, updateSettings, useStore } from './store.ts'
 import { SEED } from '../shared/bank/index.ts'
 import { atLevel, topicLevels } from '../shared/levels.ts'
 import { TopicIcon } from './icons.tsx'
@@ -59,6 +59,7 @@ export function Home({ go }: { go: (v: View) => void }) {
             </div>
           )}
         </div>
+        <RefreshButton />
         <button className="round" aria-label="Settings" onClick={() => go({ name: 'settings' })}>
           <Gear size={20} strokeWidth={2.2} />
         </button>
@@ -82,6 +83,31 @@ export function Home({ go }: { go: (v: View) => void }) {
         </section>
       </div>
     </>
+  )
+}
+
+/** Sends unsaved answers, picks up a new app version if one was deployed, then reloads */
+function RefreshButton() {
+  const [busy, setBusy] = useState(false)
+  const refresh = async () => {
+    setBusy(true)
+    try {
+      await sync()
+      const reg = await navigator.serviceWorker?.getRegistration()
+      if (reg) {
+        // A new version installs and takes over on its own (autoUpdate); give it a moment
+        const swapped = new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }))
+        await reg.update().catch(() => {})
+        if (reg.installing || reg.waiting) await Promise.race([swapped, new Promise((r) => setTimeout(r, 3000))])
+      }
+    } finally {
+      location.reload()
+    }
+  }
+  return (
+    <button className={`round ${busy ? 'spinning' : ''}`} aria-label="Refresh" onClick={refresh} disabled={busy} data-testid="refresh">
+      <RefreshCw size={20} strokeWidth={2.2} />
+    </button>
   )
 }
 

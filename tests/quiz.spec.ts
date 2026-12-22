@@ -253,3 +253,12 @@ test('a right answer marked as a guess counts as half', async ({ page, request }
     return attempts.filter((a: { questionId: string }) => a.questionId === q.id).at(-1)?.score
   }).toBe(1)
 })
+
+test('refresh button sits left of settings and reloads the app', async ({ page }) => {
+  await page.goto('/')
+  const refresh = page.getByRole('button', { name: 'Refresh' })
+  const settings = page.getByRole('button', { name: 'Settings' })
+  expect((await refresh.boundingBox())!.x).toBeLessThan((await settings.boundingBox())!.x)
+  await Promise.all([page.waitForEvent('load'), refresh.click()])
+  await expect(page.getByRole('heading', { name: 'Stackwise' })).toBeVisible()
+})
