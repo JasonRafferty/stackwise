@@ -262,3 +262,17 @@ test('refresh button sits left of settings and reloads the app', async ({ page }
   await Promise.all([page.waitForEvent('load'), refresh.click()])
   await expect(page.getByRole('heading', { name: 'Stackwise' })).toBeVisible()
 })
+
+test('the quiz home page fits one screen with no scrolling, even with Resume showing', async ({ page }) => {
+  const fits = () => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)
+  await page.goto('/')
+  await expect.poll(fits).toBe(true)
+  await page.getByRole('button', { name: /Quiz me/ }).click()
+  await page.locator('.option').first().click()
+  await page.getByRole('button', { name: /Next/ }).click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByTestId('resume')).toBeVisible()
+  await expect.poll(fits).toBe(true)
+  // every topic tile's name is fully visible
+  for (const tile of await page.locator('.topic-tile b').all()) expect((await tile.boundingBox())!.height).toBeGreaterThan(12)
+})

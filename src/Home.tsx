@@ -12,6 +12,9 @@ import type { View } from './App.tsx'
 
 const PAGES = ['Quiz', 'Learn', 'Stats'] as const
 
+/** One-line names so topic tiles fit the Quiz page without scrolling */
+const SHORT: Record<TopicId, string> = { arch: 'Architecture', net: 'Networking', dev: 'Development', devops: 'DevOps', infra: 'Infrastructure', auto: 'Automation' }
+
 /** Three pages you swipe between (native scroll-snap, so it feels like a phone app). */
 export function Home({ go }: { go: (v: View) => void }) {
   const s = useStore()
@@ -45,6 +48,27 @@ export function Home({ go }: { go: (v: View) => void }) {
     return () => ro.disconnect()
   }, [page])
 
+  // The Quiz page fills exactly the screen below the tabs, so it never scrolls
+  useEffect(() => {
+    const fit = () => {
+      const el = pager.current
+      if (!el) return
+      // leave room for the shell's bottom padding (safe area) so the document is exactly one screen
+      const below = parseFloat(getComputedStyle(el.parentElement!).paddingBottom) || 0
+      el.style.setProperty('--fit', `${window.innerHeight - el.getBoundingClientRect().top - window.scrollY - below}px`)
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [])
+
+  // Less bottom padding on the Quiz page so its tiles get the room
+  useEffect(() => {
+    document.body.classList.toggle('quiz-home', page === 0)
+    window.dispatchEvent(new Event('resize'))
+    return () => document.body.classList.remove('quiz-home')
+  }, [page])
+
   const jump = (p: number) => pager.current?.scrollTo({ left: p * pager.current.clientWidth, behavior: 'smooth' })
 
   return (
@@ -72,7 +96,7 @@ export function Home({ go }: { go: (v: View) => void }) {
         ))}
       </div>
       <div className="pager" ref={pager} onScroll={onScroll}>
-        <section className="page" aria-label="Quiz">
+        <section className="page quiz-fit" aria-label="Quiz">
           <QuizPage go={go} />
         </section>
         <section className="page" aria-label="Learn">
@@ -414,7 +438,7 @@ function QuizPage({ go }: { go: (v: View) => void }) {
         </button>
       )}
 
-      <button className="tile wide grad hero" data-topic="arch" onClick={() => quiz('Quiz me', questions)}>
+      <button className="tile wide grad hero compact" data-topic="arch" onClick={() => quiz('Quiz me', questions)}>
         <span className="ico">
           <Play size={22} strokeWidth={2.4} fill="currentColor" />
         </span>
@@ -432,7 +456,7 @@ function QuizPage({ go }: { go: (v: View) => void }) {
         ))}
       </div>
 
-      <div className="grid" style={{ marginTop: 12 }}>
+      <div className="grid actions">
         <button className="tile small grad" data-topic="infra" onClick={() => quiz('Scenarios', scenarios, 5)}>
           <span className="ico">
             <Siren size={20} strokeWidth={2.2} />
@@ -451,7 +475,7 @@ function QuizPage({ go }: { go: (v: View) => void }) {
         </button>
       </div>
 
-      <div className="grid" style={{ marginTop: 12 }}>
+      <div className="grid actions">
         <button className="tile small" disabled={!due.length} onClick={() => go({ name: 'quiz', title: 'Daily review', questions: due.slice(0, 20) })}>
           <span className="ico">
             <BrainCircuit size={20} strokeWidth={2.2} />
@@ -475,23 +499,23 @@ function QuizPage({ go }: { go: (v: View) => void }) {
         </p>
       )}
 
-      <p className="label">Topics</p>
-      <div className="grid topic-grid">
+      <p className="label topics-label">Topics</p>
+      <div className="topic-grid">
         {TOPICS.map((t) => {
           const st = stats.find((x) => x.topic === t.id)!
           return (
-            <button key={t.id} className="tile grad topic-tile" data-topic={t.id} onClick={() => quiz(t.name, questions.filter((q) => q.topic === t.id))}>
-              <span className="ico">
-                <TopicIcon topic={t.id} />
-              </span>
-              <span>
-                <b>{t.name}</b>
-                <small>
-                  {st.seen}/{st.total} seen{st.attempts ? ` · ${Math.round(st.accuracy * 100)}%` : ''}
-                </small>
-                <span className="track">
-                  <span style={{ width: `${st.total ? (st.seen / st.total) * 100 : 0}%` }} />
+            <button key={t.id} className="tile grad topic-tile" data-topic={t.id} aria-label={t.name} onClick={() => quiz(t.name, questions.filter((q) => q.topic === t.id))}>
+              <span className="topic-head">
+                <span className="ico">
+                  <TopicIcon topic={t.id} />
                 </span>
+                <small>
+                  {st.seen}/{st.total}
+                </small>
+              </span>
+              <b>{SHORT[t.id]}</b>
+              <span className="track">
+                <span style={{ width: `${st.total ? (st.seen / st.total) * 100 : 0}%` }} />
               </span>
             </button>
           )
