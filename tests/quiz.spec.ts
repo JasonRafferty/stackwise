@@ -10,15 +10,13 @@ async function answerRight(page: Page) {
 }
 
 
-test('home: quiz me, level picker, collapsible topics, no AI status line', async ({ page }) => {
+test('home: quiz me, level picker, topic tiles, no AI status line', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Stackwise' })).toBeVisible()
   await expect(page.getByText(/AI marking/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Quiz me/ })).toContainText('10 questions · At your level')
   await page.getByRole('radio', { name: 'Senior' }).click()
   await expect(page.getByRole('button', { name: /Quiz me/ })).toContainText('Senior')
-  await expect(page.getByRole('button', { name: /Networking & DNS/ })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Topics' }).click()
   for (const t of ['System Architecture', 'Networking & DNS', 'DevOps & CI/CD', 'Software Automation'])
     await expect(page.getByRole('button', { name: new RegExp(t) })).toBeVisible()
 })
@@ -42,8 +40,7 @@ test('quiz me in multiple choice records progress and syncs to the server', asyn
 
 test('learn more shows the hand-made diagram without AI', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Topics' }).click()
-  await page.locator('.topic-list').getByRole('button', { name: /Networking & DNS/ }).click()
+  await page.locator('.topic-grid').getByRole('button', { name: /Networking & DNS/ }).click()
   // skip until a question with a hand-made diagram comes up, then open Learn more
   for (let i = 0; i < 10; i++) {
     const text = (await page.getByTestId('question').textContent())!.trim()
@@ -195,8 +192,7 @@ test('wrong options explain why they are wrong after answering', async ({ page }
 
 test('a question with a concept links to its guide', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Topics' }).click()
-  await page.locator('.topic-list').getByRole('button', { name: /Networking & DNS/ }).click()
+  await page.locator('.topic-grid').getByRole('button', { name: /Networking & DNS/ }).click()
   for (let i = 0; i < 10; i++) {
     const q = await answerRight(page)
     if (q.concept === 'dns-lookup') {
@@ -219,8 +215,7 @@ test('passing a level shows a level-up moment', async ({ page, request }) => {
   })
   await page.goto('/')
   await page.getByRole('radio', { name: 'Beginner' }).click()
-  await page.getByRole('button', { name: 'Topics' }).click()
-  await page.locator('.topic-list').getByRole('button', { name: /Infrastructure/ }).click()
+  await page.locator('.topic-grid').getByRole('button', { name: /Infrastructure/ }).click()
   await answerRight(page)
   await expect(page.getByTestId('levelup')).toContainText("Infrastructure: you're now Intermediate")
 })
@@ -243,4 +238,18 @@ test('multiple choice: the right answer is not given away by being the longest',
   })
   // Pure chance is 25%; keep it well under half
   expect(longest.length / SEED.length).toBeLessThan(0.45)
+})
+
+test('a right answer marked as a guess counts as half', async ({ page, request }) => {
+  await page.goto('/')
+  await page.locator('.topic-grid').getByRole('button', { name: /Software Automation/ }).click()
+  await page.getByTestId('unsure').click()
+  await expect(page.getByTestId('unsure')).toHaveAttribute('aria-pressed', 'true')
+  const q = await answerRight(page)
+  await expect(page.getByText('Right guess')).toBeVisible()
+  await expect(page.getByTestId('unsure')).toHaveCount(0)
+  await expect.poll(async () => {
+    const { attempts } = await (await request.get('/api/attempts')).json()
+    return attempts.filter((a: { questionId: string }) => a.questionId === q.id).at(-1)?.score
+  }).toBe(1)
 })

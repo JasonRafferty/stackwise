@@ -155,7 +155,7 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
   const [fu, setFu] = useState('')
   const [fuGrade, setFuGrade] = useState<Grade | null>(null)
   const [fuBusy, setFuBusy] = useState(false)
-  const buzz = (score: Score) => navigator.vibrate?.(score === 2 ? 15 : [30, 50, 30])
+  const buzz = (score: Score) => navigator.vibrate?.(score ? 15 : [30, 50, 30])
   const topic = TOPICS.find((t) => t.id === q.topic)!
 
   const [answer, setAnswer] = useState('')
@@ -166,11 +166,15 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
   const [toast, setToast] = useState('')
   const touch = useRef<number | null>(null)
 
+  const [unsure, setUnsure] = useState(false)
+
   const pick = (idx: number) => {
     if (grade) return
-    const score: Score = options[idx].correct ? 2 : 0
+    // A right answer you flagged as a guess only counts half, so it comes back for review sooner
+    const score: Score = options[idx].correct ? (unsure ? 1 : 2) : 0
     setPicked(idx)
-    setGrade({ score, feedback: score ? '' : 'The right answer is highlighted in green.', modelAnswer: q.answer })
+    const feedback = score === 1 ? 'Right, but you were guessing, so it counts as half and comes back sooner.' : score ? '' : 'The right answer is highlighted in green.'
+    setGrade({ score, feedback, modelAnswer: q.answer })
     recordAttempt({ questionId: q.id, score, mode: 'mc' })
     answered(score)
     buzz(score)
@@ -298,6 +302,13 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
           </>
         )}
 
+        {!textMode && !grade && (
+          <button className={`unsure ${unsure ? 'on' : ''}`} aria-pressed={unsure} onClick={() => setUnsure(!unsure)} data-testid="unsure">
+            <span className="box">{unsure && <Check size={13} strokeWidth={3} />}</span>
+            Not sure, I'm guessing
+          </button>
+        )}
+
         {!textMode && (
           <div className="options">
             {options.map((o, idx) => (
@@ -344,7 +355,7 @@ function Card({ q, next, learn, guide, shiftLevel, answered }: { q: Question; ne
         <div className="card" data-testid="result">
           <div className="verdict">
             <span className={`badge s${grade.score}`}>{ICON[grade.score]}</span>
-            <b>{VERDICT[grade.score]}</b>
+            <b>{grade.score === 1 && picked !== null ? 'Right guess' : VERDICT[grade.score]}</b>
           </div>
           {grade.feedback && <p className="feedback">{grade.feedback}</p>}
           {answer.trim() && textMode && (

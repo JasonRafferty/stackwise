@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BrainCircuit, ChevronDown, ChevronRight, Flame, Play, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
+import { BrainCircuit, ChevronRight, Flame, Play, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Question, type TopicId } from '../shared/types.ts'
 import { dueQuestions, pickQuestions, topicStats } from '../shared/srs.ts'
 import { analytics, roleReadiness, weekly } from '../shared/analytics.ts'
@@ -328,14 +328,8 @@ function QuizPage({ go }: { go: (v: View) => void }) {
   const due = useMemo(() => dueQuestions(everything, s.attempts), [everything, s.attempts])
   const stats = useMemo(() => topicStats(questions, s.attempts, TOPICS.map((t) => t.id)), [questions, s.attempts])
   const [busyScn, setBusyScn] = useState(false)
-  const [topicsOpen, setTopicsOpen] = useState(() => localStorage.getItem('sw.topicsOpen') === '1')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-
-  const toggleTopics = () => {
-    localStorage.setItem('sw.topicsOpen', topicsOpen ? '0' : '1')
-    setTopicsOpen(!topicsOpen)
-  }
 
   const quiz = (title: string, pool: Question[], n = s.settings.quizLength) =>
     go({ name: 'quiz', title, pool, questions: pickQuestions(atLevel(pool, level, levels), s.attempts, n) })
@@ -455,33 +449,28 @@ function QuizPage({ go }: { go: (v: View) => void }) {
         </p>
       )}
 
-      <button className="section-toggle" aria-expanded={topicsOpen} onClick={toggleTopics}>
-        <span>Topics</span>
-        <ChevronDown size={18} strokeWidth={2.4} className="chev" />
-      </button>
-      {topicsOpen && (
-        <div className="topic-list">
-          {TOPICS.map((t) => {
-            const st = stats.find((x) => x.topic === t.id)!
-            return (
-              <button key={t.id} className="topic-row" data-topic={t.id} onClick={() => quiz(t.name, questions.filter((q) => q.topic === t.id))}>
-                <span className="ico grad">
-                  <TopicIcon topic={t.id} />
+      <p className="label">Topics</p>
+      <div className="grid topic-grid">
+        {TOPICS.map((t) => {
+          const st = stats.find((x) => x.topic === t.id)!
+          return (
+            <button key={t.id} className="tile grad topic-tile" data-topic={t.id} onClick={() => quiz(t.name, questions.filter((q) => q.topic === t.id))}>
+              <span className="ico">
+                <TopicIcon topic={t.id} />
+              </span>
+              <span>
+                <b>{t.name}</b>
+                <small>
+                  {st.seen}/{st.total} seen{st.attempts ? ` · ${Math.round(st.accuracy * 100)}%` : ''}
+                </small>
+                <span className="track">
+                  <span style={{ width: `${st.total ? (st.seen / st.total) * 100 : 0}%` }} />
                 </span>
-                <span className="topic-copy">
-                  <b>{t.name}</b>
-                  <small>
-                    {st.seen}/{st.total} seen{st.attempts ? ` · ${Math.round(st.accuracy * 100)}% accuracy` : ''}
-                  </small>
-                  <span className="track">
-                    <span style={{ width: `${st.total ? (st.seen / st.total) * 100 : 0}%` }} />
-                  </span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
+              </span>
+            </button>
+          )
+        })}
+      </div>
 
     </>
   )
