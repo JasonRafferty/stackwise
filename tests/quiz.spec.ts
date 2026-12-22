@@ -276,3 +276,8 @@ test('the quiz home page fits one screen with no scrolling, even with Resume sho
   // every topic tile's name is fully visible
   for (const tile of await page.locator('.topic-tile b').all()) expect((await tile.boundingBox())!.height).toBeGreaterThan(12)
 })
+
+test('service worker and page are never cached, so deploys reach the phone', async ({ request }) => {
+  for (const path of ['/', '/sw.js', '/registerSW.js', '/manifest.webmanifest'])
+    expect((await request.get(path)).headers()['cache-control'], path).toContain('no-store')
+})

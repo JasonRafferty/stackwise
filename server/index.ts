@@ -125,6 +125,14 @@ app.delete('/api/improvements/:id', (c) => {
 })
 
 // Built PWA
+// Files that decide which app version runs must never be cached (by Cloudflare or the browser),
+// or phones keep running the old version after a deploy
+const NEVER_CACHE = /^\/(sw\.js|registerSW\.js|workbox-[^/]*\.js|manifest\.webmanifest|index\.html)?$/
+app.use('/*', async (c, next) => {
+  await next()
+  if (NEVER_CACHE.test(c.req.path) || !c.req.path.includes('.')) c.header('Cache-Control', 'no-cache, no-store, must-revalidate')
+  else if (c.req.path.startsWith('/assets/')) c.header('Cache-Control', 'public, max-age=31536000, immutable')
+})
 app.use('/*', serveStatic({ root: './dist' }))
 app.get('*', serveStatic({ path: './dist/index.html' }))
 
