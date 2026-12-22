@@ -234,3 +234,13 @@ test('stats show this week and role readiness', async ({ page }) => {
   await expect(page.getByTestId('weekly')).toContainText(/answered/)
   await expect(page.getByTestId('roles').locator('.stat-row').first()).toContainText('%')
 })
+
+test('multiple choice: the right answer is not given away by being the longest', () => {
+  const longest = SEED.filter((q) => {
+    const [right, ...wrong] = q.options.map((o) => o.length)
+    expect(right, `${q.id}: right answer much longer than the wrong ones`).toBeLessThanOrEqual(Math.max(...wrong) * 1.4)
+    return right > Math.max(...wrong)
+  })
+  // Pure chance is 25%; keep it well under half
+  expect(longest.length / SEED.length).toBeLessThan(0.45)
+})

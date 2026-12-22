@@ -71,6 +71,12 @@ const LEARNER = `The learner is an automation engineer (Playwright / test automa
 system architecture, networking & DNS, development, DevOps & CI/CD, infrastructure and software automation.
 Use plain, simple British English. Be encouraging but honest.`
 
+/** True when the correct option (index 0) is so much longer than the wrong ones that it gives itself away */
+export function answerStandsOut(options: string[]) {
+  const [right, ...wrong] = options.map((o) => o.length)
+  return right > Math.max(...wrong) * 1.4
+}
+
 function chatJSON<T>(system: string, user: string): Promise<T> {
   return codexJSON<T>(
     `${system}\n\n${LEARNER}\n\nDo not run any commands or read files. Reply with ONLY a single JSON object, no code fences.\n\nINPUT:\n${user}`,
@@ -137,7 +143,10 @@ These scenario rules override the one-sentence question rule below.
 {"role": job role this belongs to (e.g. "SRE", "Network Engineer", "Backend Developer", "Platform Engineer",
 "Solutions Architect", "QA Automation"), "q": the question (one sentence, answerable in 1-2 sentences),
 "answer": short simple model answer, "options": 4 multiple-choice options where options[0] is CORRECT and the
-other 3 are plausible but clearly wrong, "whyWrong": 3 short sentences, one per wrong option (options[1..3]) saying
+other 3 are wrong but believable to someone who half-knows the topic (common misconceptions, a neighbouring concept,
+the reverse of the right answer). All 4 must be the same length (within a few words), the same grammatical shape and
+the same level of detail, so the right one cannot be spotted by being longer, more specific or more technical. No joke
+or obviously silly options, no "all/none of the above", no "they are the same". "whyWrong": 3 short sentences, one per wrong option (options[1..3]) saying
 why it is wrong, "explain": 1-2 sentences on why, "automation": optional 1 sentence on how
 this matters to a Playwright/test automation engineer, "confidence": 0-1 how sure you are the facts are correct}.
 Only use well-established facts. Do not repeat or rephrase any question in "avoid".
@@ -145,7 +154,7 @@ Lean towards the concepts in "weakSpots" (questions the learner got wrong) witho
     JSON.stringify({ topic, difficulty: DIFFICULTIES[opts.difficulty], learnerLevels: opts.levels, avoid: opts.avoid, weakSpots: opts.weak }),
   )
   return (r.questions ?? [])
-    .filter((x) => (x.confidence ?? 1) >= 0.7 && x.q && x.answer && Array.isArray(x.options) && x.options.length === 4)
+    .filter((x) => (x.confidence ?? 1) >= 0.7 && x.q && x.answer && Array.isArray(x.options) && x.options.length === 4 && !answerStandsOut(x.options.map(String)))
     .map((x) => ({
       id: `ai-${opts.topic}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       topic: opts.topic,
