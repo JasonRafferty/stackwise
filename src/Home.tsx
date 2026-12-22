@@ -517,7 +517,7 @@ function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) 
             <small>Real incidents to fix</small>
           </span>
         </button>
-        <button className="tile small" disabled={!ready['New scenarios'] && (busyScn || !canUseAI())} onClick={() => (ready['New scenarios'] ? open('New scenarios', ready['New scenarios']) : newScenario())}>
+        <button className="tile small grad" data-topic="dev" disabled={!ready['New scenarios'] && (busyScn || !canUseAI())} onClick={() => (ready['New scenarios'] ? open('New scenarios', ready['New scenarios']) : newScenario())}>
           <span className="ico">{busyScn ? <span className="spinner" /> : <Wand2 size={20} strokeWidth={2.2} />}</span>
           <span>
             <b>New scenarios</b>
@@ -527,7 +527,7 @@ function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) 
       </div>
 
       <div className="grid actions">
-        <button className="tile small" onClick={() => go({ name: 'topics' })}>
+        <button className="tile small grad" data-topic="net" onClick={() => go({ name: 'topics' })}>
           <span className="ico">
             <LayoutGrid size={22} strokeWidth={2.2} />
           </span>
@@ -536,7 +536,7 @@ function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) 
             <small>Pick what to practise</small>
           </span>
         </button>
-        <button className="tile small" disabled={!ready['New questions'] && (busy || !canUseAI())} onClick={() => (ready['New questions'] ? open('New questions', ready['New questions']) : generate())}>
+        <button className="tile small grad" data-topic="infra" disabled={!ready['New questions'] && (busy || !canUseAI())} onClick={() => (ready['New questions'] ? open('New questions', ready['New questions']) : generate())}>
           <span className="ico">{busy ? <span className="spinner" /> : <Sparkles size={20} strokeWidth={2.2} />}</span>
           <span>
             <b>New questions</b>
