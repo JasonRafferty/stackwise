@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { ChevronRight, Flame, LayoutGrid, Play, RefreshCw, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
+import { Check, ChevronRight, Flame, LayoutGrid, Play, RefreshCw, RotateCcw, Settings as Gear, Siren, Sparkles, Target, Trophy, Wand2 } from 'lucide-react'
 import { DIFFICULTIES, TOPICS, type Difficulty, type Question, type TopicId } from '../shared/types.ts'
 import { pickQuestions, topicStats } from '../shared/srs.ts'
 import { analytics, roleReadiness, weekly } from '../shared/analytics.ts'
@@ -63,26 +63,38 @@ export function Home({ go }: { go: (v: View) => void }) {
     return () => ro.disconnect()
   }, [page])
 
-  // The Quiz page fills the screen below the tabs, so it only scrolls on very small phones
+  // The Quiz page fills the screen below the tabs exactly, and is locked so it never moves up or down
   useEffect(() => {
     const fit = () => {
       const el = pager.current
       if (!el?.clientWidth) return
       // leave room for the shell's bottom padding (safe area) so the document is exactly one screen
       const below = parseFloat(getComputedStyle(el.parentElement!).paddingBottom) || 0
-      el.style.setProperty('--fit', `${window.innerHeight - el.getBoundingClientRect().top - window.scrollY - below}px`)
+      const room = window.innerHeight - el.getBoundingClientRect().top - window.scrollY - below
+      el.style.setProperty('--fit', `${room}px`)
+      // Only lock when everything is on screen, so nothing can ever be out of reach (e.g. huge text sizes)
+      const lock = active && page === 0 && (el.children[0] as HTMLElement).offsetHeight <= room + 1
+      document.documentElement.classList.toggle('locked', lock)
+      if (lock && window.scrollY) window.scrollTo({ top: 0, behavior: 'instant' })
     }
+    document.body.classList.toggle('quiz-home', page === 0) // less bottom padding, so the tiles get the room
     fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(pager.current!.children[0])
     window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [active, s.online])
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', fit)
+      document.documentElement.classList.remove('locked')
+    }
+  }, [active, page, s.online])
 
-  // Less bottom padding on the Quiz page so its tiles get the room
+  // Tiles rise in once, when the app opens
+  const [entering, setEntering] = useState(true)
   useEffect(() => {
-    document.body.classList.toggle('quiz-home', page === 0)
-    window.dispatchEvent(new Event('resize'))
-    return () => document.body.classList.remove('quiz-home')
-  }, [page])
+    const t = setTimeout(() => setEntering(false), 800)
+    return () => clearTimeout(t)
+  }, [])
 
   const jump = (p: number) => pager.current?.scrollTo({ left: p * pager.current.clientWidth, behavior: 'smooth' })
 
@@ -110,14 +122,14 @@ export function Home({ go }: { go: (v: View) => void }) {
           </button>
         ))}
       </div>
-      <div className="pager" ref={pager} onScroll={onScroll}>
+      <div className={`pager ${entering ? 'enter' : ''}`} ref={pager} onScroll={onScroll}>
         <section className="page quiz-fit" aria-label="Quiz">
           <QuizPage go={go} visible={active && page === 0} />
         </section>
         <section className="page" aria-label="Learn">
           <LearnPage go={go} />
         </section>
-        <section className="page" aria-label="Stats">
+        <section className={`page ${page === 2 ? 'on' : ''}`} aria-label="Stats">
           <StatsPage go={go} />
         </section>
       </div>
@@ -128,10 +140,19 @@ export function Home({ go }: { go: (v: View) => void }) {
 /** Sends unsaved answers, picks up a new app version if one was deployed, then reloads */
 function RefreshButton() {
   const [busy, setBusy] = useState(false)
+  // Back from a refresh: show a tick for a moment
+  const [done, setDone] = useState(() => sessionStorage.getItem('sw.refreshed') === '1')
+  useEffect(() => {
+    sessionStorage.removeItem('sw.refreshed')
+    if (!done) return
+    const t = setTimeout(() => setDone(false), 1600)
+    return () => clearTimeout(t)
+  }, [done])
   const refresh = async () => {
     setBusy(true)
     try {
-      await sync()
+      // At least one full turn, so you can see it working
+      await Promise.all([sync(), new Promise((r) => setTimeout(r, 800))])
       const reg = await navigator.serviceWorker?.getRegistration()
       if (reg) {
         // A new version installs and takes over on its own (autoUpdate); give it a moment
@@ -140,12 +161,13 @@ function RefreshButton() {
         if (reg.installing || reg.waiting) await Promise.race([swapped, new Promise((r) => setTimeout(r, 3000))])
       }
     } finally {
+      sessionStorage.setItem('sw.refreshed', '1')
       location.reload()
     }
   }
   return (
-    <button className={`round ${busy ? 'spinning' : ''}`} aria-label="Refresh" onClick={refresh} disabled={busy} data-testid="refresh">
-      <RefreshCw size={20} strokeWidth={2.2} />
+    <button className={`round ${busy ? 'spinning' : done ? 'done' : ''}`} aria-label="Refresh" onClick={refresh} disabled={busy} data-testid="refresh">
+      {done && !busy ? <Check size={22} strokeWidth={3} /> : <RefreshCw size={20} strokeWidth={2.2} />}
     </button>
   )
 }
@@ -467,7 +489,7 @@ function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) 
         </button>
       )}
 
-      <button className="tile wide grad hero compact" data-topic="arch" onClick={() => quiz('Quiz me', questions)}>
+      <button className="tile wide grad hero" onClick={() => quiz('Quiz me', questions)}>
         <span className="ico">
           <Play size={22} strokeWidth={2.4} fill="currentColor" />
         </span>
@@ -486,7 +508,7 @@ function QuizPage({ go, visible }: { go: (v: View) => void; visible: boolean }) 
       </div>
 
       <div className="grid actions">
-        <button className="tile small grad" data-topic="infra" onClick={() => quiz('Scenarios', scenarios, 5)}>
+        <button className="tile small grad" data-topic="devops" onClick={() => quiz('Scenarios', scenarios, 5)}>
           <span className="ico">
             <Siren size={20} strokeWidth={2.2} />
           </span>

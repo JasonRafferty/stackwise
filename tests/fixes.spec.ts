@@ -235,6 +235,40 @@ test.describe('without the service worker', () => {
     for (const b of await top(page).getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   })
 
+  test('the quiz home never moves up or down, but Stats still scrolls', async ({ page }) => {
+    for (const size of [PHONE, { width: 393, height: 760 }, { width: 320, height: 568 }]) {
+      await page.setViewportSize(size)
+      await page.goto('/')
+      await quizMe(page)
+      await option(page).click()
+      await back(page).click()
+      await expect(page.getByTestId('resume')).toBeVisible()
+      await expect(page.locator('html')).toHaveClass(/locked/)
+      await expect(page.getByRole('button', { name: /^New questions/ })).toBeInViewport({ ratio: 1 })
+      await page.mouse.move(150, 400)
+      await page.mouse.wheel(0, 300)
+      await page.waitForTimeout(150)
+      expect(await scrollTop(page)).toBe(0)
+    }
+    await page.getByRole('tab', { name: 'Stats' }).click()
+    await expect(page.locator('html')).not.toHaveClass(/locked/)
+    await page.mouse.wheel(0, 300)
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(0)
+    await page.getByRole('tab', { name: 'Quiz' }).click()
+    await expect.poll(() => scrollTop(page)).toBe(0)
+  })
+
+  test('refresh spins, then shows a tick', async ({ page }) => {
+    await page.goto('/')
+    const refresh = page.getByTestId('refresh')
+    const loaded = page.waitForEvent('load')
+    await refresh.click()
+    await expect(refresh).toHaveClass(/spinning/)
+    await loaded
+    await expect(refresh).toHaveClass(/done/)
+    await expect(refresh).not.toHaveClass(/done/)
+  })
+
   test('tiny phone: topic tiles are never squashed', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 })
     await page.goto('/')

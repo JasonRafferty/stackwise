@@ -61,8 +61,17 @@ export function App() {
   }, [])
 
   const depth = stack.length
+  const shownDepth = useRef(depth)
   useLayoutEffect(() => {
     scrollTo({ top: scrolls.current[depth - 1] ?? 0, behavior: 'instant' })
+    // New screens slide in from the right, going back slides in from the left
+    const from = shownDepth.current
+    shownDepth.current = depth
+    if (from === depth || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    document.querySelector('.shell:not([hidden])')?.animate(
+      [{ opacity: 0, transform: `translateX(${depth > from ? 32 : -32}px)` }, { opacity: 1, transform: 'none' }],
+      { duration: 240, easing: 'cubic-bezier(.2, .8, .2, 1)' },
+    )
   }, [depth])
   useEffect(() => void sync(), [depth])
 
