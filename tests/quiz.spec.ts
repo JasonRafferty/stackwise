@@ -288,3 +288,7 @@ test('the /api/update page installs the new version and returns to the app', asy
   await expect(page.getByRole('heading', { name: 'Stackwise' })).toBeVisible()
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL)).toContain('/service-worker.js')
 })
+
+test('a missing app file is a 404, not the page', async ({ request }) => {
+  expect((await request.get('/assets/index-old.js')).status()).toBe(404)
+})

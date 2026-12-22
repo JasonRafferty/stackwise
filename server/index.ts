@@ -152,6 +152,8 @@ app.get('/api/update', (c) => {
 // Installs from before the rename still check /sw.js for updates: hand them the new worker
 app.get('/sw.js', serveStatic({ path: './dist/service-worker.js' }))
 app.use('/*', serveStatic({ root: './dist' }))
+// A missing file must be a 404, never the page: otherwise an old cached app thinks its old files still exist
+app.get('/assets/*', (c) => c.text('Not found', 404))
 app.get('*', serveStatic({ path: './dist/index.html' }))
 
 const port = Number(process.env.PORT ?? 3700)
